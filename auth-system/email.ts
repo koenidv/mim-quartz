@@ -2,6 +2,7 @@ export interface AccessGrantedEmailParams {
   to: string
   name?: string | null
   siteUrl?: string
+  preppedUrl?: string
 }
 
 function escapeHtml(value: string): string {
@@ -21,28 +22,31 @@ function getFirstName(name?: string | null): string | null {
 }
 
 export function buildAccessGrantedEmail({
-  to,
+  to: _to,
   name,
   siteUrl = process.env.BASE_URL || "https://management.koeni.dev",
+  preppedUrl = "https://exams.koeni.dev",
 }: AccessGrantedEmailParams): { subject: string; html: string; text: string } {
   const cleanSiteUrl = siteUrl.replace(/\/+$/, "")
+  const cleanPreppedUrl = preppedUrl.replace(/\/+$/, "")
   const firstName = getFirstName(name)
-  const greeting = firstName ? `You're in, ${escapeHtml(firstName)}.` : "You're in."
-  const safeEmail = escapeHtml(to)
+  const greeting = firstName ? `Welcome ${escapeHtml(firstName)}` : "Welcome"
   const safeUrl = escapeHtml(cleanSiteUrl)
+  const safePreppedUrl = escapeHtml(cleanPreppedUrl)
 
   const subject = "Access granted — Flo's Notes"
 
   const text = [
-    firstName ? `Hi ${firstName},` : "Hi,",
+    firstName ? `Welcome ${firstName},` : "Welcome,",
     "",
-    "Your access request for Flo's Notes has been approved.",
-    "You can now view all protected course notes, slides, and resources.",
+    "I just approved your access to my notes on TUM's Master in Management. You can now open all protected resources.",
     "",
-    `Open Flo's Notes: ${cleanSiteUrl}`,
+    `Open My Notes: ${cleanSiteUrl}`,
     "",
-    `Approved account: ${to}`,
-    "Tip: Make sure you're signed in with this Google account when opening protected pages.",
+    "---",
+    "Preparing for exams? Check out Prepped:",
+    "MiM-specific mock exams with explanations for every answer.",
+    `Try Prepped: ${cleanPreppedUrl}`,
     "",
     "— Flo's Notes",
   ].join("\n")
@@ -55,6 +59,9 @@ export function buildAccessGrantedEmail({
   <meta name="color-scheme" content="light">
   <meta name="supported-color-schemes" content="light">
   <title>${subject}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@600;700;800&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
   <style>
     @media only screen and (max-width: 600px) {
       .email-container { width: 100% !important; }
@@ -63,24 +70,24 @@ export function buildAccessGrantedEmail({
     }
   </style>
 </head>
-<body style="margin:0; padding:0; background-color:#f5f0e5; color:#131218; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; -webkit-font-smoothing:antialiased;">
+<body style="margin:0; padding:0; background-color:#f5f0e5; color:#131218; font-family:'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; -webkit-font-smoothing:antialiased;">
   <div style="display:none; max-height:0; overflow:hidden; opacity:0; mso-hide:all;">
-    Your access request for Flo's Notes has been approved — you now have full access.
+    I just approved your access to my notes on TUM's Master in Management.
   </div>
 
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#f5f0e5; padding:40px 16px;">
     <tr>
       <td align="center">
         <table role="presentation" class="email-container" width="560" cellspacing="0" cellpadding="0" border="0" style="width:560px; max-width:560px;">
-          <!-- Header -->
+          <!-- Header (outside container) -->
           <tr>
-            <td style="padding:0 8px 20px 8px;">
+            <td style="padding:0 4px 18px 4px;">
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
                 <tr>
-                  <td style="font-size:17px; font-weight:700; letter-spacing:-0.02em; color:#131218;">
-                    <span style="display:inline-block; width:10px; height:10px; border-radius:999px; background-color:#c5fc6f; border:1.5px solid #3f7d1c; margin-right:8px; vertical-align:middle;"></span>Flo's Notes
+                  <td style="font-family:'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size:17px; font-weight:700; letter-spacing:-0.02em; color:#131218;">
+                    <span style="display:inline-block; width:10px; height:10px; background-color:#c5fc6f; border:2px solid #131218; margin-right:8px; vertical-align:middle;"></span>Flo's Notes
                   </td>
-                  <td align="right" style="font-size:12px; color:#6f6a5c; font-weight:500;">
+                  <td align="right" style="font-size:12px; color:#3d3b45; font-weight:500;">
                     management.koeni.dev
                   </td>
                 </tr>
@@ -88,60 +95,65 @@ export function buildAccessGrantedEmail({
             </td>
           </tr>
 
-          <!-- Main Card -->
+          <!-- Main Card (simprep ink frame + 45deg hard shadow) -->
           <tr>
-            <td style="background-color:#ffffff; border:1px solid #e3d8bf; border-radius:16px; box-shadow:0 8px 30px rgba(19, 18, 24, 0.05); overflow:hidden;">
-              <!-- Lime Accent Top Bar -->
+            <td style="background-color:#fcfbf7; border-top:4px solid #131218; border-left:4px solid #131218; border-right:2px solid #131218; border-bottom:2px solid #131218; box-shadow:6px 6px 0 #131218;">
+              <!-- Mojito Top Strip -->
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
                 <tr>
-                  <td style="height:5px; background-color:#c5fc6f; font-size:0; line-height:0;">&nbsp;</td>
+                  <td style="height:6px; background-color:#c5fc6f; border-bottom:2px solid #131218; font-size:0; line-height:0;">&nbsp;</td>
                 </tr>
               </table>
 
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
                 <tr>
-                  <td class="card-pad" style="padding:40px 40px 36px 40px;">
-                    <!-- Badge -->
+                  <td class="card-pad" style="padding:36px 36px 34px 36px;">
+                    <!-- Top Tag -->
                     <div style="margin-bottom:20px;">
-                      <span style="display:inline-block; background-color:#c5fc6f; color:#131218; font-size:11px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; padding:5px 12px; border-radius:999px;">
+                      <span style="display:inline-block; background-color:#c5fc6f; color:#131218; border:2px solid #131218; font-family:'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size:11px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; padding:4px 10px;">
                         Access Granted
                       </span>
                     </div>
 
                     <!-- Headline -->
-                    <h1 class="hero-title" style="margin:0 0 14px 0; font-size:30px; line-height:1.2; font-weight:700; letter-spacing:-0.025em; color:#131218;">
+                    <h1 class="hero-title" style="margin:0 0 14px 0; font-family:'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size:30px; line-height:1.18; font-weight:800; letter-spacing:-0.025em; color:#131218;">
                       ${greeting}
                     </h1>
 
                     <!-- Copy -->
-                    <p style="margin:0 0 28px 0; font-size:16px; line-height:1.6; color:#2b2a31;">
-                      Your access request for <strong>Flo's Notes</strong> has been approved. You can now open all protected course notes, slides, and resources.
+                    <p style="margin:0 0 28px 0; font-size:16px; line-height:1.6; font-weight:400; color:#3d3b45;">
+                      I just approved your access to my notes on TUM's Master in Management. You can now open all protected resources.
                     </p>
 
-                    <!-- CTA Button -->
+                    <!-- Primary CTA Button (simprep mojito pressable style) -->
                     <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:32px;">
                       <tr>
-                        <td align="center" style="border-radius:10px; background-color:#131218;">
-                          <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block; padding:14px 28px; font-size:15px; font-weight:700; color:#f5f0e5; text-decoration:none; border-radius:10px;">
-                            Open Flo's Notes &rarr;
+                        <td align="center" style="background-color:#c5fc6f; border:2px solid #131218; box-shadow:4px 4px 0 #131218;">
+                          <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block; padding:13px 26px; font-family:'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size:15px; font-weight:700; color:#131218; text-decoration:none;">
+                            Open My Notes &rarr;
                           </a>
                         </td>
                       </tr>
                     </table>
 
-                    <!-- Account Details Box -->
-                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#faf7f0; border:1px solid #e3d8bf; border-radius:10px;">
+                    <!-- Prepped Promotion Box -->
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#f5f0e5; border:2px solid #131218; box-shadow:4px 4px 0 #131218;">
                       <tr>
-                        <td style="padding:16px 18px;">
-                          <div style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; color:#6f6a5c; margin-bottom:4px;">
-                            Approved Account
+                        <td style="padding:18px 20px;">
+                          <div style="margin-bottom:8px;">
+                            <span style="display:inline-block; background-color:#131218; color:#c5fc6f; font-family:'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size:10px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; padding:3px 8px;">
+                              Prepped
+                            </span>
                           </div>
-                          <div style="font-size:14px; font-weight:600; color:#131218; margin-bottom:6px;">
-                            ${safeEmail}
+                          <div style="font-family:'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size:16px; font-weight:700; color:#131218; margin-bottom:6px;">
+                            Practice with MiM-specific mock exams
                           </div>
-                          <div style="font-size:13px; line-height:1.5; color:#6f6a5c;">
-                            Sign in with this Google account if prompted when visiting a protected page.
+                          <div style="font-size:14px; line-height:1.55; color:#3d3b45; margin-bottom:14px;">
+                            Studying for TUM MiM exams? Try <strong>Prepped</strong> for realistic, MiM-specific mock exams with explanations for every answer.
                           </div>
+                          <a href="${safePreppedUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block; font-family:'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size:13px; font-weight:700; color:#131218; text-decoration:none; border-bottom:2px solid #131218; padding-bottom:1px;">
+                            Try Prepped at exams.koeni.dev &rarr;
+                          </a>
                         </td>
                       </tr>
                     </table>
@@ -151,13 +163,13 @@ export function buildAccessGrantedEmail({
             </td>
           </tr>
 
-          <!-- Footer -->
+          <!-- Footer (outside container) -->
           <tr>
-            <td style="padding:24px 8px 0 8px; text-align:center;">
-              <p style="margin:0 0 6px 0; font-size:12px; color:#6f6a5c;">
-                Flo's Notes &middot; <a href="${safeUrl}" style="color:#3f7d1c; text-decoration:none;">${safeUrl.replace(/^https?:\/\//, "")}</a>
+            <td style="padding:26px 4px 0 4px; text-align:center;">
+              <p style="margin:0 0 6px 0; font-size:12px; color:#3d3b45;">
+                Flo's Notes &middot; <a href="${safeUrl}" style="color:#3f7d1c; font-weight:600; text-decoration:none;">${safeUrl.replace(/^https?:\/\//, "")}</a>
               </p>
-              <p style="margin:0; font-size:11px; color:#6f6a5c; opacity:0.85;">
+              <p style="margin:0; font-size:11px; color:#6f6a5c;">
                 You received this email because your access request was approved.
               </p>
             </td>
