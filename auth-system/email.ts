@@ -30,23 +30,23 @@ export function buildAccessGrantedEmail({
   const cleanSiteUrl = siteUrl.replace(/\/+$/, "")
   const cleanPreppedUrl = preppedUrl.replace(/\/+$/, "")
   const firstName = getFirstName(name)
-  const greeting = firstName ? `Welcome ${escapeHtml(firstName)}` : "Welcome"
+  const greeting = firstName ? `Welcome ${escapeHtml(firstName)}.` : "Welcome."
   const safeUrl = escapeHtml(cleanSiteUrl)
   const safePreppedUrl = escapeHtml(cleanPreppedUrl)
 
   const subject = "Access granted — Flo's Notes"
 
   const text = [
-    firstName ? `Welcome ${firstName},` : "Welcome,",
+    firstName ? `Welcome ${firstName}.` : "Welcome.",
     "",
     "I just approved your access to my notes on TUM's Master in Management. You can now open all protected resources.",
     "",
-    `Open My Notes: ${cleanSiteUrl}`,
+    `Read the notes: ${cleanSiteUrl}`,
     "",
     "---",
-    "Preparing for exams? Check out Prepped:",
-    "MiM-specific mock exams with explanations for every answer.",
-    `Try Prepped: ${cleanPreppedUrl}`,
+    "Practice with interactive mock exams.",
+    "I guess you're studying for the exams - I created realistic mock exams with explanations for every answer, so you can prepare more effectively.",
+    `Get Prepped!: ${cleanPreppedUrl}`,
     "",
     "— Flo's Notes",
   ].join("\n")
@@ -95,9 +95,9 @@ export function buildAccessGrantedEmail({
             </td>
           </tr>
 
-          <!-- Main Card (simprep ink frame + 45deg hard shadow) -->
+          <!-- Main Card (email-safe elevated ink frame) -->
           <tr>
-            <td style="background-color:#fcfbf7; border-top:4px solid #131218; border-left:4px solid #131218; border-right:2px solid #131218; border-bottom:2px solid #131218; box-shadow:6px 6px 0 #131218;">
+            <td style="background-color:#fcfbf7; border-top:3px solid #131218; border-left:3px solid #131218; border-right:8px solid #131218; border-bottom:8px solid #131218;">
               <!-- Mojito Top Strip -->
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
                 <tr>
@@ -125,19 +125,19 @@ export function buildAccessGrantedEmail({
                       I just approved your access to my notes on TUM's Master in Management. You can now open all protected resources.
                     </p>
 
-                    <!-- Primary CTA Button (simprep mojito pressable style) -->
+                    <!-- Primary CTA Button -->
                     <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:32px;">
                       <tr>
-                        <td align="center" style="background-color:#c5fc6f; border:2px solid #131218; box-shadow:4px 4px 0 #131218;">
+                        <td align="center" style="background-color:#c5fc6f; border-top:2px solid #131218; border-left:2px solid #131218; border-right:5px solid #131218; border-bottom:5px solid #131218;">
                           <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block; padding:13px 26px; font-family:'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size:15px; font-weight:700; color:#131218; text-decoration:none;">
-                            Open My Notes &rarr;
+                            Read the notes &rarr;
                           </a>
                         </td>
                       </tr>
                     </table>
 
                     <!-- Prepped Promotion Box -->
-                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#f5f0e5; border:2px solid #131218; box-shadow:4px 4px 0 #131218;">
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#f5f0e5; border-top:2px solid #131218; border-left:2px solid #131218; border-right:5px solid #131218; border-bottom:5px solid #131218;">
                       <tr>
                         <td style="padding:18px 20px;">
                           <div style="margin-bottom:8px;">
@@ -146,13 +146,13 @@ export function buildAccessGrantedEmail({
                             </span>
                           </div>
                           <div style="font-family:'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size:16px; font-weight:700; color:#131218; margin-bottom:6px;">
-                            Practice with MiM-specific mock exams
+                            Practice with interactive mock exams.
                           </div>
                           <div style="font-size:14px; line-height:1.55; color:#3d3b45; margin-bottom:14px;">
-                            Studying for TUM MiM exams? Try <strong>Prepped</strong> for realistic, MiM-specific mock exams with explanations for every answer.
+                            I guess you're studying for the exams - I created realistic mock exams with explanations for every answer, so you can prepare more effectively.
                           </div>
                           <a href="${safePreppedUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block; font-family:'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size:13px; font-weight:700; color:#131218; text-decoration:none; border-bottom:2px solid #131218; padding-bottom:1px;">
-                            Try Prepped at exams.koeni.dev &rarr;
+                            Get Prepped!
                           </a>
                         </td>
                       </tr>
