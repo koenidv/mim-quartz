@@ -54,6 +54,12 @@ function renderElevatedBox({
 </table>`
 }
 
+function withUtmSource(url: string, source = "mgmt-grantmail"): string {
+  const parsed = new URL(url)
+  parsed.searchParams.set("utm_source", source)
+  return parsed.toString()
+}
+
 export function buildAccessGrantedEmail({
   to: _to,
   name,
@@ -63,12 +69,14 @@ export function buildAccessGrantedEmail({
 }: AccessGrantedEmailParams): { subject: string; html: string; text: string } {
   const cleanSiteUrl = siteUrl.replace(/\/+$/, "")
   const cleanPreppedUrl = preppedUrl.replace(/\/+$/, "")
-  const preppedTargetUrl = promoCode
+  const notesTargetUrl = withUtmSource(cleanSiteUrl)
+  const preppedBaseUrl = promoCode
     ? `${cleanPreppedUrl}/?promo=${encodeURIComponent(promoCode)}`
     : cleanPreppedUrl
+  const preppedTargetUrl = withUtmSource(preppedBaseUrl)
   const firstName = getFirstName(name)
   const greeting = firstName ? `Welcome ${escapeHtml(firstName)}.` : "Welcome."
-  const safeUrl = escapeHtml(cleanSiteUrl)
+  const safeUrl = escapeHtml(notesTargetUrl)
   const safePreppedUrl = escapeHtml(preppedTargetUrl)
   const safePromoCode = promoCode ? escapeHtml(promoCode) : null
 
@@ -79,7 +87,7 @@ export function buildAccessGrantedEmail({
     "",
     "I just approved your access to my notes on TUM's Master in Management. You can now open all protected resources.",
     "",
-    `Read the notes: ${cleanSiteUrl}`,
+    `Read the notes: ${notesTargetUrl}`,
     "",
     "---",
     "Take your exam prep to the next level.",
@@ -213,7 +221,7 @@ export function buildAccessGrantedEmail({
           <tr>
             <td style="padding:26px 4px 0 4px; text-align:center;">
               <p style="margin:0 0 6px 0; font-size:12px; color:#3d3b45;">
-                Flo's Notes &middot; <a href="${safeUrl}" style="color:#3f7d1c; font-weight:600; text-decoration:none;">${safeUrl.replace(/^https?:\/\//, "")}</a>
+                Flo's Notes &middot; <a href="${safeUrl}" style="color:#3f7d1c; font-weight:600; text-decoration:none;">management.koeni.dev</a>
               </p>
               <p style="margin:0; font-size:11px; color:#6f6a5c;">
                 You received this email because your access request was approved.
