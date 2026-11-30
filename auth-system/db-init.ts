@@ -16,13 +16,17 @@ const initDb = async () => {
         name TEXT,
         role TEXT NOT NULL DEFAULT 'user',
         access_requested BOOLEAN NOT NULL DEFAULT false,
+        access_granted_email_sent BOOLEAN NOT NULL DEFAULT false,
         created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
       );
     `);
     await pool.query(`
       ALTER TABLE users ADD COLUMN IF NOT EXISTS name TEXT;
     `);
-    console.log('Table "users" created/exists with name column.');
+    await pool.query(`
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS access_granted_email_sent BOOLEAN NOT NULL DEFAULT false;
+    `);
+    console.log('Table "users" created/exists with name and access_granted_email_sent columns.');
 
     await pool.query(`
       CREATE TABLE IF NOT EXISTS "session" (

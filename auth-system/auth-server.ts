@@ -12,6 +12,7 @@ import { minimatch } from 'minimatch';
 import { exec } from 'child_process';
 import crypto from 'crypto';
 import { PostHog } from 'posthog-node';
+import { sendAccessGrantedEmail } from './email';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -674,17 +675,41 @@ app.get('/admin', async (req, res) => {
   `));
 });
 
+async function grantAccessAndNotify(email: string) {
+  const existing = await pool.query(
+    'SELECT role, name, access_granted_email_sent FROM users WHERE email = $1',
+    [email]
+  );
+  const prevUser = existing.rows[0];
+  await pool.query("UPDATE users SET role = 'approved', access_requested = false WHERE email = $1", [email]);
+  if (
+    prevUser &&
+    prevUser.role !== 'approved' &&
+    prevUser.role !== 'admin' &&
+    !prevUser.access_granted_email_sent
+  ) {
+    const sent = await sendAccessGrantedEmail({ to: email, name: prevUser.name });
+    if (sent) {
+      await pool.query('UPDATE users SET access_granted_email_sent = true WHERE email = $1', [email]);
+    }
+  }
+}
+
 app.post('/admin/users/update', async (req, res) => {
   if (!req.isAuthenticated() || (req.user as any).role !== 'admin') return res.sendStatus(403);
   const { email, role } = req.body;
-  await pool.query('UPDATE users SET role = $1 WHERE email = $2', [role, email]);
+  if (role === 'approved') {
+    await grantAccessAndNotify(email);
+  } else {
+    await pool.query('UPDATE users SET role = $1 WHERE email = $2', [role, email]);
+  }
   res.redirect('/admin');
 });
 
 app.post('/admin/users/approve', async (req, res) => {
   if (!req.isAuthenticated() || (req.user as any).role !== 'admin') return res.sendStatus(403);
   const { email } = req.body;
-  await pool.query("UPDATE users SET role = 'approved', access_requested = false WHERE email = $1", [email]);
+  await grantAccessAndNotify(email);
   res.redirect('/admin');
 });
 
