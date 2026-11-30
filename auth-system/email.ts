@@ -109,11 +109,6 @@ export function buildAccessGrantedEmail({
 
   const promoContent = `
 <div style="padding:18px 20px;">
-  <div style="margin-bottom:8px;">
-    <span style="display:inline-block; background-color:#131218; color:#c5fc6f; font-family:'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size:10px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; padding:3px 8px;">
-      Prepped
-    </span>
-  </div>
   <div style="font-family:'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size:16px; font-weight:700; color:#131218; margin-bottom:6px;">
     Take your exam prep to the next level.
   </div>
