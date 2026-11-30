@@ -250,7 +250,7 @@ export async function createPreppedPromoCode(email: string): Promise<string | nu
 
   const endpoint =
     process.env.PREPPED_PROMO_ENDPOINT ||
-    "https://otqfmcctbhxbbautjrqx.supabase.co/functions/v1/create-campaign-promo"
+    "https://wfpcnohqzhpewhctratd.supabase.co/functions/v1/create-campaign-promo"
 
   try {
     const response = await fetch(endpoint, {
