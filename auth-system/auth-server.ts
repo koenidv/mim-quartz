@@ -426,13 +426,25 @@ function renderPage(title: string, content: string) {
       background-size: 4px 4px, 4px 4px;
       background-repeat: no-repeat;
     }
-    .email-select {
-      padding: 0.35rem 0.65rem;
-      border-radius: 6px;
+    .batch-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 0.85rem 1.2rem;
+      margin-bottom: 1.5rem;
       border: 1px solid var(--lightgray);
-      font-size: 0.82rem;
-      font-weight: 500;
-      cursor: pointer;
+      border-radius: 10px;
+      background: var(--light);
+      box-shadow: 0 4px 16px rgba(0,0,0,0.06);
+      position: sticky;
+      top: 1rem;
+      z-index: 10;
+    }
+    .batch-bar-count {
+      font-weight: 600;
+      font-size: 0.9rem;
+      color: var(--dark);
     }
     .alert-banner {
       padding: 0.85rem 1.1rem;
@@ -621,6 +633,9 @@ app.get('/admin', async (req, res) => {
 
   const renderUserRow = (u: any, showRequestActions = false) => `
     <tr>
+      <td style="width: 36px;">
+        <input type="checkbox" class="user-select-cb" value="${u.email}" onchange="updateBatchBar()" aria-label="Select ${u.email}">
+      </td>
       <td>${u.name || '—'}</td>
       <td style="font-weight: 500;">${u.email}</td>
       <td>
@@ -637,27 +652,22 @@ app.get('/admin', async (req, res) => {
           ${u.access_requested ? '<span class="status-badge status-requested">Pending</span>' : ''}
         </div>
       </td>
-      <td>
-        <div class="button-group" style="align-items: center;">
-          ${showRequestActions && u.access_requested ? `
-            <form action="/admin/users/approve" method="POST" style="display:inline;">
-              <input type="hidden" name="email" value="${u.email}">
-              <button type="submit" class="button-approve" style="margin-top: 0;">Approve</button>
-            </form>
-            <form action="/admin/users/decline" method="POST" style="display:inline;">
-              <input type="hidden" name="email" value="${u.email}">
-              <button type="submit" class="button-decline" style="margin-top: 0;">Decline</button>
-            </form>
-          ` : ''}
-          <form action="/admin/users/send-access-email" method="POST" style="display:inline;">
-            <input type="hidden" name="email" value="${u.email}">
-            <select name="template" onchange="if(this.value){this.form.submit()}" class="email-select">
-              <option value="" selected disabled>Send email…</option>
-              <option value="access_granted">Access Granted</option>
-            </select>
-          </form>
-        </div>
-      </td>
+      ${showRequestActions ? `
+        <td>
+          <div class="button-group" style="align-items: center;">
+            ${u.access_requested ? `
+              <form action="/admin/users/approve" method="POST" style="display:inline;">
+                <input type="hidden" name="email" value="${u.email}">
+                <button type="submit" class="button-approve" style="margin-top: 0;">Approve</button>
+              </form>
+              <form action="/admin/users/decline" method="POST" style="display:inline;">
+                <input type="hidden" name="email" value="${u.email}">
+                <button type="submit" class="button-decline" style="margin-top: 0;">Decline</button>
+              </form>
+            ` : ''}
+          </div>
+        </td>
+      ` : ''}
     </tr>
   `;
 
@@ -666,7 +676,13 @@ app.get('/admin', async (req, res) => {
     <div class="card" style="border-left: 4px solid #ffc107;">
       <table>
         <thead>
-          <tr><th>Name</th><th>Email</th><th>Role</th><th>Actions</th></tr>
+          <tr>
+            <th style="width: 36px;"><input type="checkbox" onchange="toggleTableSelect(this)" aria-label="Select all requests"></th>
+            <th>Name</th>
+            <th>Email</th>
+            <th>Role</th>
+            <th>Actions</th>
+          </tr>
         </thead>
         <tbody>
           ${requests.map(u => renderUserRow(u, true)).join('')}
@@ -681,7 +697,12 @@ app.get('/admin', async (req, res) => {
       ${otherUsers.length > 0 ? `
         <table>
           <thead>
-            <tr><th>Name</th><th>Email</th><th>Role</th><th>Email</th></tr>
+            <tr>
+              <th style="width: 36px;"><input type="checkbox" onchange="toggleTableSelect(this)" aria-label="Select all users"></th>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Role</th>
+            </tr>
           </thead>
           <tbody>
             ${otherUsers.map(u => renderUserRow(u, false)).join('')}
@@ -692,12 +713,15 @@ app.get('/admin', async (req, res) => {
   `;
 
   const emailSentTo = typeof req.query.emailSent === 'string' ? req.query.emailSent : '';
+  const emailSentCount = typeof req.query.emailSentCount === 'string' ? parseInt(req.query.emailSentCount, 10) : 0;
   const emailError = req.query.emailError === '1';
   const statusBanner = emailSentTo
     ? `<div class="alert-banner alert-success">Access granted email sent to <strong>${emailSentTo.replace(/</g, '&lt;')}</strong>.</div>`
-    : emailError
-      ? `<div class="alert-banner alert-error">Failed to send access granted email. Check server logs.</div>`
-      : '';
+    : emailSentCount > 0
+      ? `<div class="alert-banner alert-success">Access granted email sent to <strong>${emailSentCount}</strong> ${emailSentCount === 1 ? 'user' : 'users'}.</div>`
+      : emailError
+        ? `<div class="alert-banner alert-error">Failed to send access granted email. Check server logs.</div>`
+        : '';
 
   res.send(renderPage('Admin Dashboard', `
     <h1>Admin Dashboard</h1>
@@ -718,8 +742,42 @@ app.get('/admin', async (req, res) => {
       </div>
     </div>
 
+    <div id="batch-email-bar" class="batch-bar">
+      <span id="batch-count" class="batch-bar-count">0 users selected</span>
+      <form id="batch-email-form" action="/admin/users/send-access-email" method="POST" style="margin:0;">
+        <input type="hidden" name="emails" id="batch-emails-input" value="">
+        <button type="submit" style="margin-top:0;">Send Access Granted Email</button>
+      </form>
+    </div>
+
     ${requestSection}
     ${userListSection}
+
+    <script>
+      function updateBatchBar() {
+        const checked = Array.from(document.querySelectorAll('.user-select-cb:checked'));
+        const bar = document.getElementById('batch-email-bar');
+        const countEl = document.getElementById('batch-count');
+        const inputEl = document.getElementById('batch-emails-input');
+        if (checked.length > 0) {
+          bar.style.display = 'flex';
+          countEl.textContent = checked.length + (checked.length === 1 ? ' user selected' : ' users selected');
+          inputEl.value = JSON.stringify(checked.map(cb => cb.value));
+        } else {
+          bar.style.display = 'none';
+          inputEl.value = '';
+        }
+      }
+
+      function toggleTableSelect(master) {
+        const table = master.closest('table');
+        if (!table) return;
+        table.querySelectorAll('.user-select-cb').forEach(cb => {
+          cb.checked = master.checked;
+        });
+        updateBatchBar();
+      }
+    </script>
   `));
 });
 
@@ -764,19 +822,42 @@ app.post('/admin/users/approve', async (req, res) => {
 
 app.post('/admin/users/send-access-email', async (req, res) => {
   if (!req.isAuthenticated() || (req.user as any).role !== 'admin') return res.sendStatus(403);
-  const { email } = req.body;
-  const existing = await pool.query('SELECT email, name FROM users WHERE email = $1', [email]);
-  const user = existing.rows[0];
-  if (!user) {
+  let targetEmails: string[] = [];
+  if (typeof req.body.emails === 'string' && req.body.emails.trim()) {
+    try {
+      const parsed = JSON.parse(req.body.emails);
+      if (Array.isArray(parsed)) {
+        targetEmails = parsed.filter((e): e is string => typeof e === 'string' && e.trim().length > 0);
+      }
+    } catch {
+      targetEmails = req.body.emails.split(',').map((e: string) => e.trim()).filter(Boolean);
+    }
+  } else if (typeof req.body.email === 'string' && req.body.email.trim()) {
+    targetEmails = [req.body.email.trim()];
+  }
+
+  if (targetEmails.length === 0) {
+    return res.redirect('/admin');
+  }
+
+  const usersResult = await pool.query('SELECT email, name FROM users WHERE email = ANY($1::text[])', [targetEmails]);
+  let sentCount = 0;
+  for (const user of usersResult.rows) {
+    const promoCode = await createPreppedPromoCode(user.email);
+    const sent = await sendAccessGrantedEmail({ to: user.email, name: user.name, promoCode });
+    if (sent) {
+      await pool.query('UPDATE users SET access_granted_email_sent = true WHERE email = $1', [user.email]);
+      sentCount += 1;
+    }
+  }
+
+  if (sentCount === 0) {
     return res.redirect('/admin?emailError=1');
   }
-  const promoCode = await createPreppedPromoCode(email);
-  const sent = await sendAccessGrantedEmail({ to: email, name: user.name, promoCode });
-  if (sent) {
-    await pool.query('UPDATE users SET access_granted_email_sent = true WHERE email = $1', [email]);
-    return res.redirect(`/admin?emailSent=${encodeURIComponent(email)}`);
+  if (sentCount === 1 && targetEmails.length === 1) {
+    return res.redirect(`/admin?emailSent=${encodeURIComponent(usersResult.rows[0].email)}`);
   }
-  res.redirect('/admin?emailError=1');
+  res.redirect(`/admin?emailSentCount=${sentCount}`);
 });
 
 app.post('/admin/users/decline', async (req, res) => {
