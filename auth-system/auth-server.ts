@@ -12,7 +12,7 @@ import { minimatch } from 'minimatch';
 import { exec } from 'child_process';
 import crypto from 'crypto';
 import { PostHog } from 'posthog-node';
-import { sendAccessGrantedEmail } from './email';
+import { createPreppedPromoCode, sendAccessGrantedEmail } from './email';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -411,6 +411,38 @@ function renderPage(title: string, content: string) {
     .status-admin { background: #cce5ff; color: #004085; border: 1px solid #b8daff; }
     .status-user { background: var(--lightgray); color: var(--darkgray); }
     .status-blocked { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+    .role-select {
+      appearance: none;
+      -webkit-appearance: none;
+      padding: 0.28rem 1.4rem 0.28rem 0.75rem;
+      border-radius: 20px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      cursor: pointer;
+      background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+      background-position: calc(100% - 11px) 50%, calc(100% - 7px) 50%;
+      background-size: 4px 4px, 4px 4px;
+      background-repeat: no-repeat;
+    }
+    .email-select {
+      padding: 0.35rem 0.65rem;
+      border-radius: 6px;
+      border: 1px solid var(--lightgray);
+      font-size: 0.82rem;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .alert-banner {
+      padding: 0.85rem 1.1rem;
+      border-radius: 8px;
+      margin-bottom: 1.5rem;
+      font-size: 0.9rem;
+      font-weight: 500;
+    }
+    .alert-success { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+    .alert-error { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
 
     .nav { margin-bottom: 3rem; display: flex; gap: 1.5rem; align-items: center; border-bottom: 1px solid var(--lightgray); padding-bottom: 1rem; }
     .nav-spacer { flex-grow: 1; }
@@ -587,27 +619,27 @@ app.get('/admin', async (req, res) => {
   const requests = users.filter(u => u.access_requested);
   const otherUsers = users.filter(u => !u.access_requested);
 
-  const renderUserRow = (u: any) => `
+  const renderUserRow = (u: any, showRequestActions = false) => `
     <tr>
       <td>${u.name || '—'}</td>
       <td style="font-weight: 500;">${u.email}</td>
       <td>
-        <span class="status-badge status-${u.role}">${u.role}</span>
-        ${u.access_requested ? '<span class="status-badge status-requested" style="margin-left: 0.3rem;">Pending</span>' : ''}
-      </td>
-      <td>
-        <div class="button-group">
-          <form action="/admin/users/update" method="POST" style="display:inline-flex; gap: 0.5rem; align-items: center;">
+        <div class="button-group" style="align-items: center;">
+          <form action="/admin/users/update" method="POST" style="display:inline;">
             <input type="hidden" name="email" value="${u.email}">
-            <select name="role">
+            <select name="role" onchange="this.form.submit()" class="role-select status-${u.role}">
               <option value="user" ${u.role === 'user' ? 'selected' : ''}>User</option>
               <option value="approved" ${u.role === 'approved' ? 'selected' : ''}>Approved</option>
               <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option>
               <option value="blocked" ${u.role === 'blocked' ? 'selected' : ''}>Blocked</option>
             </select>
-            <button type="submit" class="button-secondary" style="margin-top: 0;">Update</button>
           </form>
-          ${u.access_requested ? `
+          ${u.access_requested ? '<span class="status-badge status-requested">Pending</span>' : ''}
+        </div>
+      </td>
+      <td>
+        <div class="button-group" style="align-items: center;">
+          ${showRequestActions && u.access_requested ? `
             <form action="/admin/users/approve" method="POST" style="display:inline;">
               <input type="hidden" name="email" value="${u.email}">
               <button type="submit" class="button-approve" style="margin-top: 0;">Approve</button>
@@ -617,6 +649,13 @@ app.get('/admin', async (req, res) => {
               <button type="submit" class="button-decline" style="margin-top: 0;">Decline</button>
             </form>
           ` : ''}
+          <form action="/admin/users/send-access-email" method="POST" style="display:inline;">
+            <input type="hidden" name="email" value="${u.email}">
+            <select name="template" onchange="if(this.value){this.form.submit()}" class="email-select">
+              <option value="" selected disabled>Send email…</option>
+              <option value="access_granted">Access Granted</option>
+            </select>
+          </form>
         </div>
       </td>
     </tr>
@@ -627,10 +666,10 @@ app.get('/admin', async (req, res) => {
     <div class="card" style="border-left: 4px solid #ffc107;">
       <table>
         <thead>
-          <tr><th>Name</th><th>Email</th><th>Status</th><th>Actions</th></tr>
+          <tr><th>Name</th><th>Email</th><th>Role</th><th>Actions</th></tr>
         </thead>
         <tbody>
-          ${requests.map(renderUserRow).join('')}
+          ${requests.map(u => renderUserRow(u, true)).join('')}
         </tbody>
       </table>
     </div>
@@ -642,18 +681,27 @@ app.get('/admin', async (req, res) => {
       ${otherUsers.length > 0 ? `
         <table>
           <thead>
-            <tr><th>Name</th><th>Email</th><th>Role</th><th>Management</th></tr>
+            <tr><th>Name</th><th>Email</th><th>Role</th><th>Email</th></tr>
           </thead>
           <tbody>
-            ${otherUsers.map(renderUserRow).join('')}
+            ${otherUsers.map(u => renderUserRow(u, false)).join('')}
           </tbody>
         </table>
       ` : '<div class="empty-state">No other users found.</div>'}
     </div>
   `;
 
+  const emailSentTo = typeof req.query.emailSent === 'string' ? req.query.emailSent : '';
+  const emailError = req.query.emailError === '1';
+  const statusBanner = emailSentTo
+    ? `<div class="alert-banner alert-success">Access granted email sent to <strong>${emailSentTo.replace(/</g, '&lt;')}</strong>.</div>`
+    : emailError
+      ? `<div class="alert-banner alert-error">Failed to send access granted email. Check server logs.</div>`
+      : '';
+
   res.send(renderPage('Admin Dashboard', `
     <h1>Admin Dashboard</h1>
+    ${statusBanner}
     
     <div class="stats-grid">
       <div class="stat-card">
@@ -688,7 +736,8 @@ async function grantAccessAndNotify(email: string) {
     prevUser.role !== 'admin' &&
     !prevUser.access_granted_email_sent
   ) {
-    const sent = await sendAccessGrantedEmail({ to: email, name: prevUser.name });
+    const promoCode = await createPreppedPromoCode(email);
+    const sent = await sendAccessGrantedEmail({ to: email, name: prevUser.name, promoCode });
     if (sent) {
       await pool.query('UPDATE users SET access_granted_email_sent = true WHERE email = $1', [email]);
     }
@@ -711,6 +760,23 @@ app.post('/admin/users/approve', async (req, res) => {
   const { email } = req.body;
   await grantAccessAndNotify(email);
   res.redirect('/admin');
+});
+
+app.post('/admin/users/send-access-email', async (req, res) => {
+  if (!req.isAuthenticated() || (req.user as any).role !== 'admin') return res.sendStatus(403);
+  const { email } = req.body;
+  const existing = await pool.query('SELECT email, name FROM users WHERE email = $1', [email]);
+  const user = existing.rows[0];
+  if (!user) {
+    return res.redirect('/admin?emailError=1');
+  }
+  const promoCode = await createPreppedPromoCode(email);
+  const sent = await sendAccessGrantedEmail({ to: email, name: user.name, promoCode });
+  if (sent) {
+    await pool.query('UPDATE users SET access_granted_email_sent = true WHERE email = $1', [email]);
+    return res.redirect(`/admin?emailSent=${encodeURIComponent(email)}`);
+  }
+  res.redirect('/admin?emailError=1');
 });
 
 app.post('/admin/users/decline', async (req, res) => {

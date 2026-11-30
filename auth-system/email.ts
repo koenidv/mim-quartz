@@ -3,6 +3,7 @@ export interface AccessGrantedEmailParams {
   name?: string | null
   siteUrl?: string
   preppedUrl?: string
+  promoCode?: string | null
 }
 
 function escapeHtml(value: string): string {
@@ -21,18 +22,53 @@ function getFirstName(name?: string | null): string | null {
   return trimmed.split(/\s+/)[0]
 }
 
+function renderElevatedBox({
+  content,
+  bgColor,
+  outerBgColor,
+  borderWidth = 3,
+  shadowSize = 6,
+  contentStyle = "",
+}: {
+  content: string
+  bgColor: string
+  outerBgColor: string
+  borderWidth?: number
+  shadowSize?: number
+  contentStyle?: string
+}): string {
+  return `
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+  <tr>
+    <td style="background-color:${bgColor}; border:${borderWidth}px solid #131218; ${contentStyle}">
+      ${content}
+    </td>
+    <td width="${shadowSize}" style="width:${shadowSize}px; background-color:#131218; border-top:${shadowSize}px solid ${outerBgColor}; font-size:0; line-height:0;">&nbsp;</td>
+  </tr>
+  <tr>
+    <td height="${shadowSize}" style="height:${shadowSize}px; background-color:#131218; border-left:${shadowSize}px solid ${outerBgColor}; font-size:0; line-height:0;">&nbsp;</td>
+    <td width="${shadowSize}" height="${shadowSize}" style="width:${shadowSize}px; height:${shadowSize}px; background-color:#131218; font-size:0; line-height:0;">&nbsp;</td>
+  </tr>
+</table>`
+}
+
 export function buildAccessGrantedEmail({
   to: _to,
   name,
   siteUrl = process.env.BASE_URL || "https://management.koeni.dev",
   preppedUrl = "https://exams.koeni.dev",
+  promoCode,
 }: AccessGrantedEmailParams): { subject: string; html: string; text: string } {
   const cleanSiteUrl = siteUrl.replace(/\/+$/, "")
   const cleanPreppedUrl = preppedUrl.replace(/\/+$/, "")
+  const preppedTargetUrl = promoCode
+    ? `${cleanPreppedUrl}/?promo=${encodeURIComponent(promoCode)}`
+    : cleanPreppedUrl
   const firstName = getFirstName(name)
   const greeting = firstName ? `Welcome ${escapeHtml(firstName)}.` : "Welcome."
   const safeUrl = escapeHtml(cleanSiteUrl)
-  const safePreppedUrl = escapeHtml(cleanPreppedUrl)
+  const safePreppedUrl = escapeHtml(preppedTargetUrl)
+  const safePromoCode = promoCode ? escapeHtml(promoCode) : null
 
   const subject = "Access granted — Flo's Notes"
 
@@ -44,12 +80,95 @@ export function buildAccessGrantedEmail({
     `Read the notes: ${cleanSiteUrl}`,
     "",
     "---",
-    "Practice with interactive mock exams.",
-    "I guess you're studying for the exams - I created realistic mock exams with explanations for every answer, so you can prepare more effectively.",
-    `Get Prepped!: ${cleanPreppedUrl}`,
+    "Take your exam prep to the next level.",
+    "I created realistic mock exams with explanations for every answer. Try it now to get a discount.",
+    promoCode
+      ? `Get Prepped! — Use Code ${promoCode}: ${preppedTargetUrl}`
+      : `Get Prepped!: ${preppedTargetUrl}`,
     "",
     "— Flo's Notes",
   ].join("\n")
+
+  const ctaButton = `
+<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:32px;">
+  <tr>
+    <td align="center" style="background-color:#c5fc6f; border:2px solid #131218;">
+      <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block; padding:13px 26px; font-family:'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size:15px; font-weight:700; color:#131218; text-decoration:none;">
+        Read the notes &rarr;
+      </a>
+    </td>
+    <td width="4" style="width:4px; background-color:#131218; border-top:4px solid #fcfbf7; font-size:0; line-height:0;">&nbsp;</td>
+  </tr>
+  <tr>
+    <td height="4" style="height:4px; background-color:#131218; border-left:4px solid #fcfbf7; font-size:0; line-height:0;">&nbsp;</td>
+    <td width="4" height="4" style="width:4px; height:4px; background-color:#131218; font-size:0; line-height:0;">&nbsp;</td>
+  </tr>
+</table>`
+
+  const promoContent = `
+<div style="padding:18px 20px;">
+  <div style="margin-bottom:8px;">
+    <span style="display:inline-block; background-color:#131218; color:#c5fc6f; font-family:'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size:10px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; padding:3px 8px;">
+      Prepped
+    </span>
+  </div>
+  <div style="font-family:'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size:16px; font-weight:700; color:#131218; margin-bottom:6px;">
+    Take your exam prep to the next level.
+  </div>
+  <div style="font-size:14px; line-height:1.55; color:#3d3b45; margin-bottom:14px;">
+    I created realistic mock exams with explanations for every answer. Try it now to get a discount.
+  </div>
+  <div style="font-family:'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size:13px; font-weight:700; color:#131218;">
+    <a href="${safePreppedUrl}" target="_blank" rel="noopener noreferrer" style="color:#131218; text-decoration:none; border-bottom:2px solid #131218; padding-bottom:1px;">
+      Get Prepped!
+    </a>${safePromoCode ? ` &mdash; Use Code <span style="background-color:#c5fc6f; padding:2px 6px; font-family:'Courier New', monospace; font-weight:700;">${safePromoCode}</span>` : ""}
+  </div>
+</div>`
+
+  const promoBox = renderElevatedBox({
+    content: promoContent,
+    bgColor: "#f5f0e5",
+    outerBgColor: "#fcfbf7",
+    borderWidth: 2,
+    shadowSize: 4,
+  })
+
+  const mainCardContent = `
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+  <tr>
+    <td style="height:6px; background-color:#c5fc6f; border-bottom:2px solid #131218; font-size:0; line-height:0;">&nbsp;</td>
+  </tr>
+</table>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+  <tr>
+    <td class="card-pad" style="padding:36px 36px 34px 36px;">
+      <div style="margin-bottom:20px;">
+        <span style="display:inline-block; background-color:#c5fc6f; color:#131218; border:2px solid #131218; font-family:'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size:11px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; padding:4px 10px;">
+          Access Granted
+        </span>
+      </div>
+
+      <h1 class="hero-title" style="margin:0 0 14px 0; font-family:'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size:30px; line-height:1.18; font-weight:800; letter-spacing:-0.025em; color:#131218;">
+        ${greeting}
+      </h1>
+
+      <p style="margin:0 0 28px 0; font-size:16px; line-height:1.6; font-weight:400; color:#3d3b45;">
+        I just approved your access to my notes on TUM's Master in Management. You can now open all protected resources.
+      </p>
+
+      ${ctaButton}
+      ${promoBox}
+    </td>
+  </tr>
+</table>`
+
+  const mainCard = renderElevatedBox({
+    content: mainCardContent,
+    bgColor: "#fcfbf7",
+    outerBgColor: "#f5f0e5",
+    borderWidth: 3,
+    shadowSize: 6,
+  })
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -95,71 +214,10 @@ export function buildAccessGrantedEmail({
             </td>
           </tr>
 
-          <!-- Main Card (email-safe elevated ink frame) -->
+          <!-- Main Card -->
           <tr>
-            <td style="background-color:#fcfbf7; border-top:3px solid #131218; border-left:3px solid #131218; border-right:8px solid #131218; border-bottom:8px solid #131218;">
-              <!-- Mojito Top Strip -->
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                <tr>
-                  <td style="height:6px; background-color:#c5fc6f; border-bottom:2px solid #131218; font-size:0; line-height:0;">&nbsp;</td>
-                </tr>
-              </table>
-
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                <tr>
-                  <td class="card-pad" style="padding:36px 36px 34px 36px;">
-                    <!-- Top Tag -->
-                    <div style="margin-bottom:20px;">
-                      <span style="display:inline-block; background-color:#c5fc6f; color:#131218; border:2px solid #131218; font-family:'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size:11px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; padding:4px 10px;">
-                        Access Granted
-                      </span>
-                    </div>
-
-                    <!-- Headline -->
-                    <h1 class="hero-title" style="margin:0 0 14px 0; font-family:'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size:30px; line-height:1.18; font-weight:800; letter-spacing:-0.025em; color:#131218;">
-                      ${greeting}
-                    </h1>
-
-                    <!-- Copy -->
-                    <p style="margin:0 0 28px 0; font-size:16px; line-height:1.6; font-weight:400; color:#3d3b45;">
-                      I just approved your access to my notes on TUM's Master in Management. You can now open all protected resources.
-                    </p>
-
-                    <!-- Primary CTA Button -->
-                    <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:32px;">
-                      <tr>
-                        <td align="center" style="background-color:#c5fc6f; border-top:2px solid #131218; border-left:2px solid #131218; border-right:5px solid #131218; border-bottom:5px solid #131218;">
-                          <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block; padding:13px 26px; font-family:'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size:15px; font-weight:700; color:#131218; text-decoration:none;">
-                            Read the notes &rarr;
-                          </a>
-                        </td>
-                      </tr>
-                    </table>
-
-                    <!-- Prepped Promotion Box -->
-                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#f5f0e5; border-top:2px solid #131218; border-left:2px solid #131218; border-right:5px solid #131218; border-bottom:5px solid #131218;">
-                      <tr>
-                        <td style="padding:18px 20px;">
-                          <div style="margin-bottom:8px;">
-                            <span style="display:inline-block; background-color:#131218; color:#c5fc6f; font-family:'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size:10px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; padding:3px 8px;">
-                              Prepped
-                            </span>
-                          </div>
-                          <div style="font-family:'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size:16px; font-weight:700; color:#131218; margin-bottom:6px;">
-                            Practice with interactive mock exams.
-                          </div>
-                          <div style="font-size:14px; line-height:1.55; color:#3d3b45; margin-bottom:14px;">
-                            I guess you're studying for the exams - I created realistic mock exams with explanations for every answer, so you can prepare more effectively.
-                          </div>
-                          <a href="${safePreppedUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block; font-family:'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size:13px; font-weight:700; color:#131218; text-decoration:none; border-bottom:2px solid #131218; padding-bottom:1px;">
-                            Get Prepped!
-                          </a>
-                        </td>
-                      </tr>
-                    </table>
-                  </td>
-                </tr>
-              </table>
+            <td>
+              ${mainCard}
             </td>
           </tr>
 
@@ -182,6 +240,43 @@ export function buildAccessGrantedEmail({
 </html>`
 
   return { subject, html, text }
+}
+
+export async function createPreppedPromoCode(email: string): Promise<string | null> {
+  const secret = process.env.PREPPED_PROMO_SECRET
+  if (!secret) {
+    return null
+  }
+
+  const endpoint =
+    process.env.PREPPED_PROMO_ENDPOINT ||
+    "https://otqfmcctbhxbbautjrqx.supabase.co/functions/v1/create-campaign-promo"
+
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-promo-secret": secret,
+      },
+      body: JSON.stringify({
+        email,
+        campaign: "management_notes_approval",
+      }),
+    })
+
+    if (!response.ok) {
+      const errorBody = await response.text()
+      console.error(`[Auth] Prepped promo creation failed (${response.status}):`, errorBody)
+      return null
+    }
+
+    const data = (await response.json()) as { code?: string }
+    return data.code || null
+  } catch (err) {
+    console.error("[Auth] Failed to create Prepped promo code:", err)
+    return null
+  }
 }
 
 export async function sendAccessGrantedEmail(params: AccessGrantedEmailParams): Promise<boolean> {
