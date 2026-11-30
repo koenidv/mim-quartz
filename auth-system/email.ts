@@ -37,16 +37,18 @@ function renderElevatedBox({
   shadowSize?: number
   contentStyle?: string
 }): string {
+  const topRightChamfer = `background-color:#131218; background-image:linear-gradient(to top right, #131218 48%, ${outerBgColor} 52%); background-size:${shadowSize}px ${shadowSize}px; background-repeat:no-repeat; background-position:top left;`
+  const bottomLeftChamfer = `background-color:#131218; background-image:linear-gradient(to top right, ${outerBgColor} 48%, #131218 52%); background-size:${shadowSize}px ${shadowSize}px; background-repeat:no-repeat; background-position:top left;`
   return `
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
   <tr>
     <td style="background-color:${bgColor}; border:${borderWidth}px solid #131218; ${contentStyle}">
       ${content}
     </td>
-    <td width="${shadowSize}" style="width:${shadowSize}px; background-color:#131218; border-top:${shadowSize}px solid ${outerBgColor}; font-size:0; line-height:0;">&nbsp;</td>
+    <td width="${shadowSize}" style="width:${shadowSize}px; ${topRightChamfer} font-size:0; line-height:0;">&nbsp;</td>
   </tr>
   <tr>
-    <td height="${shadowSize}" style="height:${shadowSize}px; background-color:#131218; border-left:${shadowSize}px solid ${outerBgColor}; font-size:0; line-height:0;">&nbsp;</td>
+    <td height="${shadowSize}" style="height:${shadowSize}px; ${bottomLeftChamfer} font-size:0; line-height:0;">&nbsp;</td>
     <td width="${shadowSize}" height="${shadowSize}" style="width:${shadowSize}px; height:${shadowSize}px; background-color:#131218; font-size:0; line-height:0;">&nbsp;</td>
   </tr>
 </table>`
@@ -97,10 +99,10 @@ export function buildAccessGrantedEmail({
         Read the notes &rarr;
       </a>
     </td>
-    <td width="4" style="width:4px; background-color:#131218; border-top:4px solid #fcfbf7; font-size:0; line-height:0;">&nbsp;</td>
+    <td width="4" style="width:4px; background-color:#131218; background-image:linear-gradient(to top right, #131218 48%, #fcfbf7 52%); background-size:4px 4px; background-repeat:no-repeat; background-position:top left; font-size:0; line-height:0;">&nbsp;</td>
   </tr>
   <tr>
-    <td height="4" style="height:4px; background-color:#131218; border-left:4px solid #fcfbf7; font-size:0; line-height:0;">&nbsp;</td>
+    <td height="4" style="height:4px; background-color:#131218; background-image:linear-gradient(to top right, #fcfbf7 48%, #131218 52%); background-size:4px 4px; background-repeat:no-repeat; background-position:top left; font-size:0; line-height:0;">&nbsp;</td>
     <td width="4" height="4" style="width:4px; height:4px; background-color:#131218; font-size:0; line-height:0;">&nbsp;</td>
   </tr>
 </table>`
