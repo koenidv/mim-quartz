@@ -202,17 +202,8 @@ export function buildAccessGrantedEmail({
         <table role="presentation" class="email-container" width="560" cellspacing="0" cellpadding="0" border="0" style="width:560px; max-width:560px;">
           <!-- Header (outside container) -->
           <tr>
-            <td style="padding:0 4px 18px 4px;">
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                <tr>
-                  <td style="font-family:'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size:17px; font-weight:700; letter-spacing:-0.02em; color:#131218;">
-                    <span style="display:inline-block; width:10px; height:10px; background-color:#c5fc6f; border:2px solid #131218; margin-right:8px; vertical-align:middle;"></span>Flo's Notes
-                  </td>
-                  <td align="right" style="font-size:12px; color:#3d3b45; font-weight:500;">
-                    management.koeni.dev
-                  </td>
-                </tr>
-              </table>
+            <td style="padding:0 4px 18px 4px; font-family:'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size:17px; font-weight:700; letter-spacing:-0.02em; color:#131218;">
+              <span style="display:inline-block; width:10px; height:10px; background-color:#c5fc6f; border:2px solid #131218; margin-right:8px; vertical-align:middle;"></span>Flo's Notes
             </td>
           </tr>
 
