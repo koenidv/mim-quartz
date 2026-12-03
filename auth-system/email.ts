@@ -4,6 +4,12 @@ export interface AccessGrantedEmailParams {
   siteUrl?: string
   preppedUrl?: string
   promoCode?: string | null
+  includePromo?: boolean
+}
+
+export interface PreppedPromoResult {
+  promoCode: string | null
+  hasAllAccessPass: boolean
 }
 
 function escapeHtml(value: string): string {
@@ -66,6 +72,7 @@ export function buildAccessGrantedEmail({
   siteUrl = process.env.BASE_URL || "https://management.koeni.dev",
   preppedUrl = "https://exams.koeni.dev",
   promoCode,
+  includePromo = true,
 }: AccessGrantedEmailParams): { subject: string; html: string; text: string } {
   const cleanSiteUrl = siteUrl.replace(/\/+$/, "")
   const cleanPreppedUrl = preppedUrl.replace(/\/+$/, "")
@@ -88,19 +95,23 @@ export function buildAccessGrantedEmail({
     "I just approved your access to my notes on TUM's Master in Management. You can now open all protected resources.",
     "",
     `Read the notes: ${notesTargetUrl}`,
-    "",
-    "---",
-    "Take your exam prep to the next level.",
-    "I created realistic mock exams with explanations for every answer. Try it now to get a discount.",
-    promoCode
-      ? `Get Prepped! — Use Code ${promoCode}: ${preppedTargetUrl}`
-      : `Get Prepped!: ${preppedTargetUrl}`,
+    ...(includePromo
+      ? [
+          "",
+          "---",
+          "Take your exam prep to the next level.",
+          "I created realistic mock exams with explanations for every answer. Try it now to get a discount.",
+          promoCode
+            ? `Get Prepped! — Use Code ${promoCode}: ${preppedTargetUrl}`
+            : `Get Prepped!: ${preppedTargetUrl}`,
+        ]
+      : []),
     "",
     "— Flo's Notes",
   ].join("\n")
 
   const ctaButton = `
-<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:32px;">
+<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="${includePromo ? "margin-bottom:32px;" : "margin-bottom:0;"}">
   <tr>
     <td align="center" style="background-color:#c5fc6f; border:2px solid #131218;">
       <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block; padding:13px 26px; font-family:'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size:15px; font-weight:700; color:#131218; text-decoration:none;">
@@ -162,7 +173,7 @@ export function buildAccessGrantedEmail({
       </p>
 
       ${ctaButton}
-      ${promoBox}
+      ${includePromo ? promoBox : ""}
     </td>
   </tr>
 </table>`
@@ -238,10 +249,10 @@ export function buildAccessGrantedEmail({
   return { subject, html, text }
 }
 
-export async function createPreppedPromoCode(email: string): Promise<string | null> {
+export async function createPreppedPromoCode(email: string): Promise<PreppedPromoResult> {
   const secret = process.env.PREPPED_PROMO_SECRET
   if (!secret) {
-    return null
+    return { promoCode: null, hasAllAccessPass: false }
   }
 
   const endpoint =
@@ -264,14 +275,17 @@ export async function createPreppedPromoCode(email: string): Promise<string | nu
     if (!response.ok) {
       const errorBody = await response.text()
       console.error(`[Auth] Prepped promo creation failed (${response.status}):`, errorBody)
-      return null
+      return { promoCode: null, hasAllAccessPass: false }
     }
 
-    const data = (await response.json()) as { code?: string }
-    return data.code || null
+    const data = (await response.json()) as { code?: string | null; hasAllAccessPass?: boolean }
+    return {
+      promoCode: data.code || null,
+      hasAllAccessPass: Boolean(data.hasAllAccessPass),
+    }
   } catch (err) {
     console.error("[Auth] Failed to create Prepped promo code:", err)
-    return null
+    return { promoCode: null, hasAllAccessPass: false }
   }
 }
 

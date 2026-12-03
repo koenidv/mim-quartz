@@ -794,8 +794,13 @@ async function grantAccessAndNotify(email: string) {
     prevUser.role !== 'admin' &&
     !prevUser.access_granted_email_sent
   ) {
-    const promoCode = await createPreppedPromoCode(email);
-    const sent = await sendAccessGrantedEmail({ to: email, name: prevUser.name, promoCode });
+    const { promoCode, hasAllAccessPass } = await createPreppedPromoCode(email);
+    const sent = await sendAccessGrantedEmail({
+      to: email,
+      name: prevUser.name,
+      promoCode,
+      includePromo: !hasAllAccessPass,
+    });
     if (sent) {
       await pool.query('UPDATE users SET access_granted_email_sent = true WHERE email = $1', [email]);
     }
@@ -843,8 +848,13 @@ app.post('/admin/users/send-access-email', async (req, res) => {
   const usersResult = await pool.query('SELECT email, name FROM users WHERE email = ANY($1::text[])', [targetEmails]);
   let sentCount = 0;
   for (const user of usersResult.rows) {
-    const promoCode = await createPreppedPromoCode(user.email);
-    const sent = await sendAccessGrantedEmail({ to: user.email, name: user.name, promoCode });
+    const { promoCode, hasAllAccessPass } = await createPreppedPromoCode(user.email);
+    const sent = await sendAccessGrantedEmail({
+      to: user.email,
+      name: user.name,
+      promoCode,
+      includePromo: !hasAllAccessPass,
+    });
     if (sent) {
       await pool.query('UPDATE users SET access_granted_email_sent = true WHERE email = $1', [user.email]);
       sentCount += 1;
