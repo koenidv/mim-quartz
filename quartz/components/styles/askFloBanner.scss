@@ -1,0 +1,138 @@
+@use "../../styles/variables.scss" as *;
+@use "./askflo" as *;
+
+// Compact one-row "Ask Flo" entry point on the site index (≈ 70px tall on desktop).
+// Colours via theme vars only (lime is the fixed highlighter, always with fixed ink on top).
+
+.askflo-banner {
+  @include af-tokens;
+  container-type: inline-size; // adapt to the column (it narrows while the chat is docked)
+  margin: 1.1rem 0 1.4rem;
+  font-family: var(--bodyFont);
+  color: var(--af-ink);
+
+  & *,
+  & *::before,
+  & *::after {
+    box-sizing: border-box;
+  }
+  & :where(button) {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
+}
+
+// Narrow column (docked chat, small screens): drop the tagline rather than wrapping it.
+@container (max-width: 640px) {
+  .afb-tagline {
+    display: none;
+  }
+}
+
+.afb-box {
+  @include elevated(4px);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-right: 6px; // room for the shadow
+  margin-bottom: 6px;
+  padding: 12px 12px 12px 14px;
+  background: var(--af-paper);
+}
+
+.afb-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  background: var(--af-lime);
+  color: var(--af-on-lime);
+}
+
+.afb-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  margin: 0;
+  line-height: 1.3;
+}
+.afb-title {
+  font-family: var(--headerFont);
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  color: var(--af-ink) !important; // beats the site-wide <strong> accent
+}
+.afb-tagline {
+  font-size: 14.5px;
+  color: var(--af-soft);
+}
+
+/* ---------- compact fake input ---------- */
+.afb-input {
+  @include elevated(3px);
+  @include elevated-press(3px);
+  flex: 0 1 300px;
+  min-width: 200px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  margin: 0 4px 4px 0; // room for the shadow
+  padding: 0 8px 0 12px;
+  background: var(--af-paper);
+  text-align: left;
+  @include af-focus;
+}
+.afb-placeholder {
+  flex: 1;
+  min-width: 0;
+  font-size: 14.5px;
+  color: var(--af-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.afb-kbd {
+  flex: none;
+  font-family: var(--codeFont);
+  font-size: 11px;
+  padding: 1px 6px;
+  border: 1.5px solid var(--af-line);
+  border-radius: 5px;
+  color: var(--af-muted);
+  background: none;
+}
+
+/* ---------- mobile: two small rows ---------- */
+@media all and ($mobile) {
+  .afb-box {
+    flex-wrap: wrap;
+    gap: 10px 12px;
+    padding: 10px;
+  }
+  .afb-mark {
+    width: 32px;
+    height: 32px;
+  }
+  .afb-tagline {
+    font-size: 13.5px;
+  }
+  .afb-input {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .afb-kbd {
+    display: none;
+  }
+}
+
+// Chat paused / disabled (class set by the chat script, or pre-paint from the last visit).
+:root.askflo-off .askflo-banner {
+  display: none !important;
+}

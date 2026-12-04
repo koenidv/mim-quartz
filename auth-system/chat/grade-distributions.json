@@ -1,0 +1,65 @@
+{
+  "_comment": "Transcribed from the 'Grade Distribution' screenshots in the module notes (TUMonline exam statistics). Counts per grade; X = registered but didn't show up (counts as 5.0 officially), U = invalid/cheating (5.0), Q = withdrew with accepted reason or no-show without grade (no grade). Combined exams list all modules that share the sitting.",
+  "exams": [
+    {
+      "name": "Entrepreneurship & Strategic and International Management (combined exam)",
+      "semester": "WS25",
+      "modules": ["Entrepreneurship", "Strategic--and--International-Management"],
+      "counts": { "1.0": 5, "1.3": 36, "1.7": 31, "2.0": 22, "2.3": 18, "2.7": 33, "3.0": 12, "3.3": 9, "3.7": 22, "4.0": 10, "4.3": 14, "4.7": 8, "5.0": 9, "U": 0, "X": 21, "Q": 2 }
+    },
+    {
+      "name": "Production Management & Supply Chain Management (combined exam)",
+      "semester": "SS26",
+      "modules": ["Production-Management", "Logistics-and-Supply-Chain"],
+      "counts": { "1.0": 1, "1.3": 8, "1.7": 10, "2.0": 11, "2.3": 14, "2.7": 9, "3.0": 20, "3.3": 33, "3.7": 25, "4.0": 28, "4.3": 17, "4.7": 16, "5.0": 47, "U": 0, "X": 59, "Q": 0 }
+    },
+    {
+      "name": "Empirical Research in Management and Economics",
+      "semester": "WS25",
+      "modules": ["Empirical-Research-in-Management-and-Economics"],
+      "counts": { "1.0": 30, "1.3": 15, "1.7": 40, "2.0": 22, "2.3": 31, "2.7": 51, "3.0": 25, "3.3": 32, "3.7": 48, "4.0": 24, "4.3": 16, "4.7": 22, "5.0": 35, "U": 0, "X": 77, "Q": 5 }
+    },
+    {
+      "name": "Cost Accounting",
+      "semester": "SS26",
+      "modules": ["Cost-Accounting"],
+      "counts": { "1.0": 3, "1.3": 16, "1.7": 15, "2.0": 13, "2.3": 9, "2.7": 18, "3.0": 23, "3.3": 24, "3.7": 33, "4.0": 19, "4.3": 16, "4.7": 13, "5.0": 2, "U": 0, "X": 34, "Q": 0 }
+    },
+    {
+      "name": "Introduction to Business Law",
+      "semester": "SS26",
+      "modules": ["Introduction-to-Business-Law"],
+      "counts": { "1.0": 3, "1.3": 3, "1.7": 6, "2.0": 14, "2.3": 8, "2.7": 13, "3.0": 13, "3.3": 19, "3.7": 26, "4.0": 30, "4.3": 10, "4.7": 18, "5.0": 32, "U": 2, "X": 30, "Q": 3 }
+    },
+    {
+      "name": "Marketing & Innovation Management (combined exam)",
+      "semester": "SS26",
+      "modules": ["Marketing", "Innovation-Management"],
+      "counts": { "1.0": 13, "1.3": 1, "1.7": 38, "2.0": 9, "2.3": 16, "2.7": 66, "3.0": 15, "3.3": 12, "3.7": 65, "4.0": 15, "4.3": 11, "4.7": 15, "5.0": 15, "U": 0, "X": 41, "Q": 1 }
+    },
+    {
+      "name": "Principles of Economics",
+      "semester": "WS25",
+      "modules": ["Principles-of-Economics"],
+      "counts": { "1.0": 38, "1.3": 48, "1.7": 63, "2.0": 63, "2.3": 39, "2.7": 70, "3.0": 36, "3.3": 38, "3.7": 95, "4.0": 44, "4.3": 41, "4.7": 32, "5.0": 51, "U": 0, "X": 142, "Q": 3 }
+    },
+    {
+      "name": "Investment & Financial Management",
+      "semester": "SS26",
+      "modules": ["Investment--and--Financial-Management"],
+      "counts": { "1.0": 23, "1.3": 11, "1.7": 13, "2.0": 16, "2.3": 17, "2.7": 16, "3.0": 20, "3.3": 22, "3.7": 34, "4.0": 8, "4.3": 22, "4.7": 12, "5.0": 12, "U": 0, "X": 46, "Q": 3 }
+    },
+    {
+      "name": "Financial Accounting",
+      "semester": "WS25",
+      "modules": ["Financial-Accounting"],
+      "counts": { "1.0": 7, "1.3": 13, "1.7": 28, "2.0": 23, "2.3": 18, "2.7": 20, "3.0": 23, "3.3": 13, "3.7": 30, "4.0": 17, "4.3": 19, "4.7": 7, "5.0": 4, "U": 1, "X": 68, "Q": 2 }
+    },
+    {
+      "name": "Operations Research & Decision Analysis",
+      "semester": "WS25",
+      "modules": ["Operations-Research--and--Decision-Analysis"],
+      "counts": { "1.0": 0, "1.3": 2, "1.7": 10, "2.0": 6, "2.3": 8, "2.7": 6, "3.0": 13, "3.3": 13, "3.7": 18, "4.0": 21, "4.3": 22, "4.7": 17, "5.0": 35, "U": 0, "X": 40, "Q": 2 }
+    }
+  ]
+}

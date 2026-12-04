@@ -13,6 +13,11 @@ import { exec } from 'child_process';
 import crypto from 'crypto';
 import { PostHog } from 'posthog-node';
 import { createPreppedPromoCode, sendAccessGrantedEmail } from './email';
+import { ChatStore } from './chat/retrieval';
+import { registerChatRoutes } from './chat/index';
+import { registerChatAdmin } from './chat/admin';
+import { registerMcp } from './mcp';
+import { isSameOrigin } from './chat/http';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -60,6 +65,27 @@ const PgSession = connectPgSimple(session);
 const app = express();
 const port = process.env.PORT || 3000;
 
+// Canonicalise the request path ONCE, before any auth/route checks, so that variants like
+// `//x`, `/./x`, `/a%2f..%2fb` or `%49` encodings can't slip past exact-match and glob checks.
+app.use((req, res, next) => {
+  const qIndex = req.url.indexOf('?');
+  const rawPath = qIndex >= 0 ? req.url.slice(0, qIndex) : req.url;
+  const query = qIndex >= 0 ? req.url.slice(qIndex) : '';
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(rawPath);
+  } catch {
+    return res.status(400).send('Bad Request');
+  }
+  if (decoded.includes('\0') || decoded.includes('\\')) return res.status(400).send('Bad Request');
+  const segments = decoded.split('/');
+  if (segments.some(s => s === '..')) return res.status(400).send('Bad Request');
+  const clean = segments.filter(s => s !== '' && s !== '.');
+  const trailingSlash = decoded.length > 1 && decoded.endsWith('/') && clean.length > 0;
+  req.url = '/' + clean.map(encodeURIComponent).join('/') + (trailingSlash ? '/' : '') + query;
+  next();
+});
+
 app.use(express.urlencoded({ extended: true }));
 
 app.get('/health', (req, res) => res.send('OK'));
@@ -69,7 +95,13 @@ app.use(session({
   secret: process.env.SESSION_SECRET || 'quartz-secret',
   resave: false,
   saveUninitialized: false,
-  cookie: { maxAge: 30 * 24 * 60 * 60 * 1000 }
+  cookie: {
+    maxAge: 30 * 24 * 60 * 60 * 1000,
+    // Blocks cross-site POSTs from carrying the session (CSRF), keeps top-level login redirects working.
+    sameSite: 'lax',
+    // Only enable once `trust proxy` is configured, otherwise the cookie is never set behind TLS proxies.
+    secure: process.env.COOKIE_SECURE === 'true',
+  }
 }));
 app.use(passport.initialize());
 app.use(passport.session());
@@ -82,6 +114,32 @@ function isRouteProtected(reqPath: string) {
     const tests = [urlPath, urlPath + '.html', path.join(urlPath, 'index.html')];
     return tests.some(p => minimatch(p, pattern, { dot: true, nocase: true }));
   });
+}
+
+let strippedContentIndexCache: { mtimeMs: number; json: string } | null = null;
+
+/** contentIndex.json without note text (and without descriptions of protected notes). */
+function getStrippedContentIndex(): string | null {
+  const indexPath = path.join(publicDir, 'static', 'contentIndex.json');
+  try {
+    const { mtimeMs } = fs.statSync(indexPath);
+    if (strippedContentIndexCache?.mtimeMs === mtimeMs) return strippedContentIndexCache.json;
+    const data = JSON.parse(fs.readFileSync(indexPath, 'utf-8')) as Record<string, any>;
+    for (const [slug, entry] of Object.entries(data)) {
+      if (!entry || typeof entry !== 'object') continue;
+      entry.content = '';
+      delete entry.richContent;
+      let protectedSlug = true; // fail closed if the slug can't be decoded
+      try { protectedSlug = isRouteProtected('/' + slug); } catch {}
+      if (protectedSlug) entry.description = '';
+    }
+    const json = JSON.stringify(data);
+    strippedContentIndexCache = { mtimeMs, json };
+    return json;
+  } catch (err) {
+    console.error('[Auth] Error building stripped content index:', err);
+    return null;
+  }
 }
 
 async function notifyAdminOfAccessRequest() {
@@ -141,14 +199,29 @@ app.use(async (req, res, next) => {
     return res.status(200).send('<!DOCTYPE html><html><head><title>Flo\'s Notes</title></head><body></body></html>');
   }
 
+  // 0. The content index holds the full text of every note (incl. protected ones).
+  //    Only approved users get the full file; everyone else gets titles/links/tags only.
+  if (reqPath === '/static/contentIndex.json') {
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Vary', 'Cookie');
+    if (isLoggedIn && (userRole === 'approved' || userRole === 'admin')) {
+      return res.sendFile(path.join(publicDir, 'static', 'contentIndex.json'));
+    }
+    const stripped = getStrippedContentIndex();
+    if (!stripped) return res.status(404).send('Not Found');
+    return res.type('application/json').send(stripped);
+  }
+
   // 1. Skip auth for internal system routes and common Quartz assets
-  const isSystemRoute = 
+  const isSystemRoute =
     reqPath.startsWith('/auth/') || 
     reqPath === '/health' || 
     reqPath === '/logout' || 
     reqPath === '/request-access' || 
     reqPath.startsWith('/admin') || 
     reqPath.startsWith('/api/secure-callouts/') ||
+    reqPath.startsWith('/api/chat') ||
+    reqPath === '/mcp' ||
     reqPath === '/unauthorized';
 
   const isPublicAsset = 
@@ -288,7 +361,9 @@ const baseUrl = process.env.BASE_URL || `http://localhost:${port}`;
 passport.use(new GoogleStrategy({
     clientID: process.env.GOOGLE_CLIENT_ID || '',
     clientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
-    callbackURL: `${baseUrl}/auth/google/callback`,
+    // Relative: resolved per request from the Host / X-Forwarded-* headers (proxy: true), so the same
+    // build works on localhost, management.koeni.dev, … Each host must be an authorized redirect URI in Google Cloud.
+    callbackURL: process.env.OAUTH_CALLBACK_URL || "/auth/google/callback",
     proxy: true
   },
   async (accessToken, refreshToken, profile, done) => {
@@ -476,12 +551,29 @@ function renderPage(title: string, content: string) {
     <a href="/" style="font-size: 1.2rem; color: var(--secondary); border: none;">Flo's Notes</a>
     <div class="nav-spacer"></div>
     <a href="/admin">Dashboard</a>
+    <a href="/admin/chat">Chat</a>
     <a href="/logout">Logout</a>
   </div>
   ${content}
 </body>
 </html>
   `;
+}
+
+/**
+ * The OAuth redirect_uri for this request, computed identically in the authorize and the
+ * token step. Known public hosts always use https (we don't depend on the proxy's
+ * X-Forwarded-Proto); localhost uses the request protocol; unknown hosts fall back to BASE_URL.
+ * Every host used here must be listed as an authorized redirect URI in Google Cloud.
+ */
+function oauthCallbackUrl(req: express.Request): string {
+  if (process.env.OAUTH_CALLBACK_URL) return process.env.OAUTH_CALLBACK_URL;
+  const host = ((req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim()).toLowerCase();
+  const publicHosts = (process.env.OAUTH_PUBLIC_HOSTS || 'management.koeni.dev,mim.koeni.dev')
+    .split(',').map(h => h.trim().toLowerCase()).filter(Boolean);
+  if (publicHosts.includes(host)) return `https://${host}/auth/google/callback`;
+  if (/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)) return `${req.protocol}://${host}/auth/google/callback`;
+  return `${baseUrl.replace(/\/+$/, '')}/auth/google/callback`;
 }
 
 app.get('/auth/google', (req, res, next) => {
@@ -508,10 +600,13 @@ app.get('/auth/google', (req, res, next) => {
 
   console.log(`[Auth] /auth/google - Referer: ${req.header('Referer')}, Final returnTo: ${returnTo}`);
   
-  passport.authenticate('google', { 
+  const callbackURL = oauthCallbackUrl(req);
+  console.log(`[Auth] /auth/google - redirect_uri: ${callbackURL}`);
+  passport.authenticate('google', {
     scope: ['profile', 'email'],
-    state: Buffer.from(JSON.stringify({ returnTo })).toString('base64')
-  })(req, res, next);
+    state: Buffer.from(JSON.stringify({ returnTo })).toString('base64'),
+    callbackURL,
+  } as any)(req, res, next);
 });
 
 app.get('/auth/google/callback', (req, res, next) => {
@@ -525,8 +620,13 @@ app.get('/auth/google/callback', (req, res, next) => {
     console.error('[Auth] Error parsing state:', e);
   }
 
-    passport.authenticate('google', { failureRedirect: '/unauthorized' }, (err, user, info) => {
-    if (err) return next(err);
+    const callbackURL = oauthCallbackUrl(req);
+    passport.authenticate('google', { failureRedirect: '/unauthorized', callbackURL } as any, (err: any, user: any, info: any) => {
+    if (err) {
+      // Google's real reason (e.g. redirect_uri_mismatch, invalid_grant, invalid_client) is in err.code.
+      console.error(`[Auth] OAuth callback failed: ${err.name} code=${err.code ?? '-'} status=${err.status ?? '-'} redirect_uri=${callbackURL} msg=${err.message}`);
+      return res.redirect('/unauthorized');
+    }
     if (!user) return res.redirect('/unauthorized');
     
     req.logIn(user, (err) => {
@@ -807,9 +907,19 @@ async function grantAccessAndNotify(email: string) {
   }
 }
 
+// CSRF: every state-changing admin request must come from our own origin.
+const adminAllowedOrigin = new URL(baseUrl).origin;
+app.use('/admin', (req, res, next) => {
+  if (req.method === 'POST' && !isSameOrigin(req, adminAllowedOrigin)) {
+    return res.status(403).send('Cross-origin request blocked.');
+  }
+  next();
+});
+
 app.post('/admin/users/update', async (req, res) => {
   if (!req.isAuthenticated() || (req.user as any).role !== 'admin') return res.sendStatus(403);
   const { email, role } = req.body;
+  if (!['user', 'approved', 'admin', 'blocked'].includes(role)) return res.status(400).send('Invalid role');
   if (role === 'approved') {
     await grantAccessAndNotify(email);
   } else {
@@ -926,6 +1036,13 @@ app.get('/api/me', (req, res) => {
   }
 });
 
+// --- Notes chat + private MCP server ---------------------------------------
+const chatStore = new ChatStore(path.resolve(publicDir, '..', 'chat-index.json'), pool);
+const mcpEnabled = process.env.MCP_ENABLED === 'true';
+registerChatRoutes(app, { pool, store: chatStore, phClient, baseUrl });
+registerChatAdmin(app, { pool, renderPage, baseUrl, mcpEnabled });
+registerMcp(app, { pool, getStore: () => chatStore, baseUrl, enabled: mcpEnabled });
+
 app.use(express.static(publicDir, { extensions: ['html'], index: 'index.html' }));
 
 app.get('*', (req, res) => {
@@ -937,7 +1054,10 @@ app.get('*', (req, res) => {
   ];
   
   for (const p of possible) {
-    if (fs.existsSync(p) && fs.statSync(p).isFile()) return res.sendFile(p);
+    // Containment: never serve anything outside the output dir (path traversal).
+    const resolved = path.resolve(p);
+    if (!resolved.startsWith(publicDir + path.sep)) continue;
+    if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) return res.sendFile(resolved);
   }
 
   // Only fall back to index.html if the request is for a page (no extension or .html)
@@ -950,8 +1070,14 @@ app.get('*', (req, res) => {
   res.status(404).send(renderPage('404 Not Found', '<div class="card"><h1>404 Not Found</h1><p>The requested file could not be found. It might still be building or was moved.</p></div>'));
 });
 
+// Express 4 doesn't catch rejected promises from async handlers; never let one crash the server.
+process.on('unhandledRejection', (reason) => {
+  console.error('[Server] Unhandled rejection:', reason instanceof Error ? reason.message : reason);
+});
+
 app.listen(port, () => {
   console.log(`Auth Server listening on port ${port}`);
+  if (process.env.SKIP_STARTUP_BUILD === 'true') return;
   console.log('Starting background Quartz build...');
   const child = exec('npx quartz build');
   child.stdout?.on('data', data => console.log(`[Build] ${data.trim()}`));

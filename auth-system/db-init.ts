@@ -38,6 +38,85 @@ const initDb = async () => {
     `);
     console.log('Table "session" created/exists.');
 
+    // --- Notes chat ---------------------------------------------------------
+    // Per-user daily question counter. No message content is ever stored.
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS chat_usage (
+        email TEXT NOT NULL,
+        day DATE NOT NULL,
+        count INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (email, day)
+      );
+    `);
+    // Global per-day circuit breaker counters (requests + tokens).
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS chat_daily (
+        day DATE PRIMARY KEY,
+        requests INTEGER NOT NULL DEFAULT 0,
+        input_tokens BIGINT NOT NULL DEFAULT 0,
+        output_tokens BIGINT NOT NULL DEFAULT 0
+      );
+    `);
+    // Embedding cache keyed by chunk text hash, so rebuilds only embed changed chunks.
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS chat_embeddings (
+        hash TEXT NOT NULL,
+        model TEXT NOT NULL,
+        embedding REAL[] NOT NULL,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (hash, model)
+      );
+    `);
+    // Feedback about the chat FEATURE (not about individual messages).
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS chat_feedback (
+        id SERIAL PRIMARY KEY,
+        email TEXT NOT NULL,
+        rating SMALLINT NOT NULL CHECK (rating BETWEEN 1 AND 5),
+        comment TEXT,
+        scope TEXT,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+    // Prepped CTA impression/click counters.
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS chat_cta (
+        day DATE NOT NULL,
+        touchpoint TEXT NOT NULL,
+        module TEXT NOT NULL,
+        shown INTEGER NOT NULL DEFAULT 0,
+        clicked INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (day, touchpoint, module)
+      );
+    `);
+    // Simple key/value settings (e.g. chat_paused kill switch).
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+    // Cached Prepped status so the promo endpoint is hit at most once per user per day.
+    await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS prepped_pass BOOLEAN;`);
+    await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS prepped_promo_code TEXT;`);
+    await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS prepped_checked_at TIMESTAMP WITH TIME ZONE;`);
+
+    // --- Private MCP server ---------------------------------------------------
+    // Bearer tokens, stored only as sha256 hashes.
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS mcp_tokens (
+        id SERIAL PRIMARY KEY,
+        email TEXT NOT NULL,
+        token_hash TEXT UNIQUE NOT NULL,
+        label TEXT,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        last_used_at TIMESTAMP WITH TIME ZONE,
+        revoked_at TIMESTAMP WITH TIME ZONE
+      );
+    `);
+    console.log('Chat + MCP tables created/exist.');
+
     // Add initial admin user
     const initialAdmin = process.env.INITIAL_ADMIN_EMAIL;
     if (initialAdmin) {

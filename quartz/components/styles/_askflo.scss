@@ -1,0 +1,107 @@
+// Shared design tokens + mixins for "Ask Flo" (chat panel + index banner).
+// Colours always come from Quartz theme vars so dark mode just works. The lime highlighter is the
+// one fixed colour, and text on lime is always fixed ink.
+
+$af-ink-fixed: #131218;
+$af-lime-fixed: #c5fc6f;
+
+@mixin af-tokens {
+  --af-ink: var(--dark);
+  --af-paper: var(--light);
+  --af-line: var(--lightgray);
+  --af-muted: var(--gray);
+  --af-soft: var(--darkgray);
+  --af-lime: var(--textHighlight, #{$af-lime-fixed});
+  --af-on-lime: #{$af-ink-fixed};
+  // pale lime wash that reads well on paper (light) and on near-black (dark)
+  --af-lime-wash: color-mix(in srgb, var(--af-lime) 26%, var(--af-paper));
+  --af-lime-wash-strong: color-mix(in srgb, var(--af-lime) 42%, var(--af-paper));
+  --af-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+// The email "elevated box": ink border + hard offset shadow whose top-right and bottom-left
+// corners are chamfered at 45°, so the shadow tapers diagonally into the corners.
+//
+// The shadow is a ::before layer covering the border box plus `$shadow` to the right and bottom.
+// clip-path keeps only the L-shaped strip that is actually visible (right + bottom), with the two
+// diagonal cuts. Because the visible shadow never overlaps the box, stacking order doesn't matter
+// (no z-index / isolation games, and transforms or opacity animations on the box are safe), and
+// the box keeps a real border. Don't put `overflow: hidden` on an elevated box — it would clip
+// the shadow. The shadow size is a custom property so hover/active states can change it.
+// `--af-elev` lets a context recolour border + shadow together (e.g. fixed ink on a lime card).
+@mixin elevated($shadow: 6px, $border: 2px, $color: var(--af-elev, var(--dark))) {
+  --af-sh: #{$shadow};
+  position: relative;
+  border: $border solid $color;
+
+  &::before {
+    content: "";
+    position: absolute;
+    top: -$border;
+    left: -$border;
+    right: calc(-1 * (#{$border} + var(--af-sh)));
+    bottom: calc(-1 * (#{$border} + var(--af-sh)));
+    background: $color;
+    pointer-events: none;
+    clip-path: polygon(
+      calc(100% - var(--af-sh)) 0,
+      100% var(--af-sh),
+      100% 100%,
+      var(--af-sh) 100%,
+      0 calc(100% - var(--af-sh)),
+      calc(100% - var(--af-sh)) calc(100% - var(--af-sh))
+    );
+  }
+}
+
+// Registered so the shadow size can transition together with the transform. `inherits: true` is
+// required: the ::before shadow layer reads the value from its element.
+@property --af-sh {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+// Pressable elevated element (buttons, fake inputs): it pushes INTO its shadow.
+//   rest:   box at 0,          shadow s
+//   hover:  box at (s/2, s/2), shadow s/2
+//   active: box at (s, s),     shadow 0
+// The outer bottom-right corner of the shadow stays exactly where it is in every state; only the
+// box moves. Only `transform` and the shadow var transition.
+@mixin elevated-press($shadow: 4px) {
+  transition:
+    transform 0.12s var(--af-ease, ease),
+    --af-sh 0.12s var(--af-ease, ease);
+
+  &:hover:not(:disabled) {
+    --af-sh: #{$shadow * 0.5};
+    transform: translate(#{$shadow * 0.5}, #{$shadow * 0.5});
+  }
+  &:active:not(:disabled) {
+    --af-sh: 0px;
+    transform: translate(#{$shadow}, #{$shadow});
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
+@mixin af-kicker {
+  display: inline-block;
+  padding: 2px 9px;
+  background: var(--af-lime);
+  color: var(--af-on-lime);
+  font-family: var(--headerFont);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  transform: rotate(-1.5deg);
+}
+
+@mixin af-focus($color: var(--af-ink)) {
+  &:focus-visible {
+    outline: 2px solid $color;
+    outline-offset: 3px;
+  }
+}

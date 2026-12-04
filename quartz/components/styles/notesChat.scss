@@ -1,0 +1,1813 @@
+@use "../../styles/variables.scss" as *;
+@use "./askflo" as *;
+
+// "Ask Flo" chat. Warm paper, black ink, lime highlighter, chamfered hard shadows.
+// Only theme variables are used for colours so Quartz' dark mode just works. Lime is a fixed
+// highlighter colour, so text on lime is always fixed ink.
+//
+// Three layouts (set by the script as data-mode on .nc-root):
+//   dock    ≥ 1440px  non-modal second column; Quartz sidebars hidden (html.askflo-docked)
+//   overlay 801–1099  modal side panel over the page
+//   sheet   ≤ 800px   modal bottom sheet
+
+$dock-min: 1440px; // keep in sync with DOCK_MQ (notesChat.inline.ts) and NotesChat.tsx
+// content glide + panel slide; keep in sync with GLIDE_MS in notesChat.inline.ts
+$af-glide: 260ms;
+
+:root {
+  --af-field: #fffdf8;
+  // One size (the former "maximized" one). The dock only kicks in where the note keeps a comfortable
+  // column next to it (≥ $dock-min); narrower screens use the overlay.
+  --af-dock-w: clamp(520px, 50vw, 860px);
+  --af-overlay-w: min(900px, calc(100vw - 48px));
+  // guaranteed space between the note column and the chat column
+  --af-dock-gap: clamp(2.5rem, 4vw, 4rem);
+}
+
+.notes-chat-host {
+  display: contents;
+}
+
+/* ================================================================== */
+/* Docked layout: note on the left, chat column on the right           */
+/* ================================================================== */
+// Only layout switches here — nothing animates a layout property. The smooth move is done in the
+// script (sidebar opacity fade + FLIP transform on the note column + panel translateX).
+@media (min-width: $dock-min) {
+  html.askflo-docked {
+    // The theme (styles/themes/_index.scss, @media desktop) sets
+    // `div#quartz-root.page { display:grid; place-items:center; width/min/max-width:100%; padding:0; margin:0 }`
+    // and `div#quartz-body { width: min(100%, 1500px) }` with ID specificity — which silently wiped the
+    // dock's padding-right and centred the note under the chat. Match the ID and use !important (scoped
+    // to the docked state only) so the note really becomes the left column.
+    .page,
+    div#quartz-root.page {
+      display: block !important;
+      width: auto !important;
+      min-width: 0 !important;
+      max-width: none !important;
+      margin: 0 !important;
+      padding: 0 var(--af-dock-w) 0 0 !important;
+    }
+    div#quartz-root.page > div#quartz-body {
+      width: 100% !important;
+      max-width: 100% !important;
+      box-sizing: border-box !important; // padding inside the 100% (content-box overflowed into the chat)
+    }
+
+    .page > #quartz-body {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto auto;
+      grid-template-areas:
+        "grid-center"
+        "grid-footer";
+      padding: 0 var(--af-dock-gap) 0 clamp(1.5rem, 3vw, 3rem);
+
+      // Hidden with visibility (not display:none) so Quartz' search modal (Cmd+K) and the global
+      // graph overlay — position:fixed layers inside the sidebars — can opt back in below.
+      & > .sidebar.left,
+      & > .sidebar.right {
+        position: absolute !important;
+        top: 0;
+        left: 0;
+        width: 0 !important;
+        height: 0 !important;
+        min-height: 0 !important;
+        max-height: none !important;
+        padding: 0 !important;
+        overflow: visible !important;
+        visibility: hidden;
+        pointer-events: none;
+        z-index: 1000; // the search modal (999 inside) must stay above the chat column (610)
+      }
+      & > .sidebar .search > .search-container,
+      & > .sidebar .graph > .global-graph-outer {
+        visibility: visible;
+        pointer-events: auto;
+      }
+
+      & > .center {
+        grid-area: grid-center;
+      }
+      & > .center,
+      & > footer {
+        box-sizing: border-box !important;
+        width: 100%;
+        min-width: 0;
+        max-width: 48rem; // comfortable reading measure, centred in the remaining space
+        margin-left: auto;
+        margin-right: auto;
+      }
+    }
+  }
+}
+
+html[saved-theme="dark"] {
+  --af-field: #1f1e25;
+}
+
+html.nc-lock {
+  overflow: hidden;
+}
+
+// First paint after a reload (dock restored) and breakpoint switches: no transitions at all.
+html.askflo-no-anim {
+  .nc-panel,
+  .nc-launcher,
+  .nc-backdrop {
+    transition: none !important;
+  }
+}
+
+/* ================================================================== */
+/* Root                                                                */
+/* ================================================================== */
+.nc-root {
+  @include af-tokens;
+  font-family: var(--bodyFont);
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--af-ink);
+
+  & *,
+  & *::before,
+  & *::after {
+    box-sizing: border-box;
+  }
+
+  // :where() = zero specificity, so component styles (.nc-send, .nc-btn, …) always win.
+  & :where(button) {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
+}
+
+/* ---------- launcher ---------- */
+.nc-launcher {
+  @include elevated(4px);
+  @include elevated-press(4px);
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px 8px 8px;
+  background: var(--af-paper);
+  font-family: var(--headerFont);
+  font-weight: 700;
+  font-size: 14.5px;
+  letter-spacing: -0.005em;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform 0.12s var(--af-ease),
+    --af-sh 0.12s var(--af-ease),
+    opacity 0.2s ease;
+
+  &.is-ready {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  @include af-focus;
+
+  .nc-spark {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    background: var(--af-lime);
+    color: var(--af-on-lime);
+  }
+  .nc-kbd {
+    font-family: var(--codeFont);
+    font-size: 11px;
+    font-weight: 500;
+    padding: 1px 6px;
+    border: 1.5px solid var(--af-line);
+    border-radius: 5px;
+    color: var(--af-muted);
+  }
+}
+
+.nc-root.is-open .nc-launcher {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(12px);
+}
+
+/* ================================================================== */
+/* Panel                                                               */
+/* ================================================================== */
+.nc-backdrop {
+  display: none;
+}
+
+.nc-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--af-overlay-w);
+  max-width: 100vw;
+  z-index: 610; // below the Quartz search modal (999)
+  display: flex;
+  flex-direction: column;
+  background: var(--af-paper);
+  border-left: 2px solid var(--af-ink);
+  box-shadow: -24px 0 48px -24px rgba(19, 18, 24, 0.4);
+  transform: translateX(105%);
+  visibility: hidden;
+  // GPU-only slide; width changes (expand toggle) are instant on purpose
+  transition:
+    transform $af-glide var(--af-ease),
+    visibility 0s linear $af-glide;
+
+  .nc-root.is-open & {
+    transform: none;
+    visibility: visible;
+    transition:
+      transform $af-glide var(--af-ease),
+      visibility 0s;
+  }
+
+  .nc-root[data-mode="dock"] & {
+    width: var(--af-dock-w);
+    box-shadow: none;
+  }
+}
+
+.nc-handle {
+  display: none;
+}
+
+/* ---------- header ---------- */
+.nc-header {
+  flex: none;
+  padding: 16px 18px 14px 22px;
+  border-bottom: 2px solid var(--af-ink);
+  background: var(--af-paper);
+  container-type: inline-size; // the scope switch sits inline when the panel is wide enough
+}
+.nc-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%; // the row used to shrink to its content, leaving the actions next to the title
+}
+.nc-actions {
+  margin-left: 4px;
+}
+// wide panel: [brand] ……… [This module | All notes] [✎ ×]
+.nc-title-row > .nc-scope {
+  margin: 0 0 0 auto;
+}
+.nc-title-row > .nc-scope[hidden] + .nc-actions {
+  margin-left: auto;
+}
+// narrow panel: brand + actions on top, the switch on its own row below
+@container (max-width: 660px) {
+  .nc-title-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 12px;
+  }
+  .nc-title-row > .nc-scope {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: start;
+    margin: 0;
+  }
+  .nc-title-row > .nc-actions {
+    grid-column: 2;
+    grid-row: 1;
+    margin: 0;
+  }
+}
+// The dialog receives focus on open (not the primary button) — no ring around the whole panel.
+.nc-panel:focus {
+  outline: none;
+}
+// Keyboard focus on elevated buttons: a clean offset ring instead of a frame glued to the border.
+.nc-primary:focus-visible,
+.nc-launcher:focus-visible {
+  outline: 2px solid var(--af-ink);
+  outline-offset: 4px;
+}
+.nc-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.nc-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  background: var(--af-lime);
+  color: var(--af-on-lime);
+  border: 2px solid var(--af-ink);
+
+  svg {
+    width: 20px;
+    height: 20px;
+  }
+}
+.nc-brand-text {
+  min-width: 0;
+}
+.nc-title {
+  margin: 0;
+  font-family: var(--headerFont);
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--af-ink);
+}
+.nc-tagline {
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--af-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nc-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.nc-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  color: var(--af-soft);
+  transition:
+    background 0.12s,
+    color 0.12s;
+
+  &:hover {
+    background: var(--highlight);
+    color: var(--af-ink);
+  }
+  &.is-done {
+    color: var(--tertiary);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--af-ink);
+    outline-offset: 1px;
+  }
+}
+.nc-root[data-mode="sheet"] .nc-widen {
+  display: none;
+}
+
+/* ---------- scope switch: straight segmented control ---------- */
+.nc-scope {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(max-content, 1fr)); // equal halves, never narrower than the label
+  padding: 3px;
+  gap: 3px;
+  border: 2px solid var(--af-ink);
+  border-radius: 999px;
+  background: var(--af-paper);
+
+  &[hidden] {
+    display: none;
+  }
+  button {
+    padding: 6px 18px;
+    border: none;
+    border-radius: 999px;
+    background: none;
+    font-family: var(--headerFont);
+    font-size: 13.5px;
+    line-height: 1.2;
+    font-weight: 600;
+    white-space: nowrap;
+    color: var(--af-soft);
+    transition:
+      background 0.15s,
+      color 0.15s;
+
+    &:hover:not(:disabled):not(.is-active) {
+      background: var(--highlight);
+      color: var(--af-ink);
+    }
+    &.is-active {
+      background: var(--af-lime);
+      color: var(--af-on-lime);
+    }
+    &:disabled {
+      cursor: default;
+      opacity: 0.6;
+    }
+    &:focus-visible {
+      outline: 2px solid var(--af-ink);
+      outline-offset: 2px;
+    }
+  }
+}
+
+/* ================================================================== */
+/* Messages                                                            */
+/* ================================================================== */
+.nc-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 26px 26px 12px;
+  scroll-behavior: smooth;
+}
+.nc-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  // comfortable reading measure, centred when the column is wide
+  max-width: 44rem;
+  margin: 0 auto;
+}
+
+/* ---------- kicker (tilted highlighter label) ---------- */
+.nc-kicker {
+  @include af-kicker;
+  align-self: flex-start;
+}
+
+/* ---------- empty state ---------- */
+.nc-empty {
+  display: flex;
+  flex-direction: column;
+  padding-top: 6px;
+  animation: nc-rise 0.4s var(--af-ease) both;
+}
+.nc-empty-title {
+  margin: 12px 0 8px;
+  font-family: var(--headerFont);
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+  color: var(--af-ink);
+}
+.nc-empty-line {
+  margin: 0 0 20px;
+  max-width: 34rem;
+  font-size: 15.5px;
+  line-height: 1.6;
+  color: var(--af-soft);
+}
+.nc-chips {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.nc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 9px 15px;
+  text-align: left;
+  background: var(--af-paper);
+  border: 2px solid var(--af-ink);
+  border-radius: 999px;
+  font-size: 14.5px;
+  line-height: 1.35;
+  transition:
+    transform 0.14s var(--af-ease),
+    background 0.14s,
+    color 0.14s;
+
+  &::before {
+    content: "→";
+    font-family: var(--headerFont);
+    font-weight: 700;
+    color: var(--af-muted);
+  }
+  &:hover {
+    transform: translateX(3px);
+    background: var(--af-lime);
+    color: var(--af-on-lime);
+
+    &::before {
+      color: var(--af-on-lime);
+    }
+  }
+  &:focus-visible {
+    outline: 2px solid var(--af-ink);
+    outline-offset: 2px;
+  }
+}
+.nc-chip-exam {
+  background: var(--af-lime-wash);
+  font-weight: 600;
+
+  &::before {
+    content: "★";
+    color: var(--af-ink);
+  }
+}
+
+/* ---------- turns ---------- */
+.nc-turn {
+  animation: nc-rise 0.28s var(--af-ease) both;
+}
+.nc-turn-user {
+  display: flex;
+  justify-content: flex-end;
+}
+.nc-bubble {
+  max-width: min(82%, 34rem);
+  padding: 10px 16px 11px;
+  background: var(--af-lime-wash);
+  color: var(--af-ink);
+  border: 1.5px solid color-mix(in srgb, var(--af-ink) 16%, transparent);
+  border-radius: 18px 18px 4px 18px;
+  font-size: 15px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.nc-turn-model {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+.nc-by {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-family: var(--headerFont);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--af-muted);
+}
+.nc-by-mark {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  background: var(--af-lime);
+  color: var(--af-on-lime);
+
+  svg {
+    width: 12px;
+    height: 12px;
+  }
+}
+
+/* ---------- answer typography ---------- */
+.nc-answer {
+  overflow-wrap: anywhere;
+  color: var(--af-ink);
+  font-size: 15.5px;
+  line-height: 1.7;
+
+  & > :first-child {
+    margin-top: 0;
+  }
+  & > :last-child {
+    margin-bottom: 0;
+  }
+  p,
+  ul,
+  ol,
+  blockquote,
+  table,
+  pre {
+    margin: 0 0 0.9em;
+  }
+  ul,
+  ol {
+    padding-left: 1.35em;
+  }
+  li {
+    padding-left: 0.15em;
+  }
+  li + li {
+    margin-top: 0.3em;
+  }
+  li > ul,
+  li > ol {
+    margin: 0.3em 0 0;
+  }
+  ul > li::marker {
+    color: var(--tertiary);
+  }
+  ol > li::marker {
+    font-family: var(--headerFont);
+    font-weight: 700;
+    font-size: 0.92em;
+    color: var(--af-soft);
+  }
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    margin: 1.3em 0 0.45em;
+    font-family: var(--headerFont);
+    font-weight: 700;
+    line-height: 1.3;
+    letter-spacing: -0.01em;
+    color: var(--af-ink);
+  }
+  h1,
+  h2 {
+    font-size: 1.15em;
+  }
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-size: 1.02em;
+  }
+  // bold/italic keep the site-wide accent from custom.scss, so answers read like the notes
+  strong {
+    font-weight: 700;
+  }
+  blockquote {
+    padding: 2px 0 2px 14px;
+    border-left: 3px solid var(--af-lime);
+    color: var(--af-soft);
+  }
+  code {
+    font-family: var(--codeFont);
+    font-size: 0.86em;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--highlight);
+    border: 1px solid var(--af-line);
+  }
+  pre {
+    padding: 12px 14px;
+    overflow-x: auto;
+    border-radius: 6px;
+    border: 1px solid var(--af-line);
+    background: var(--highlight);
+    line-height: 1.5;
+
+    code {
+      padding: 0;
+      border: none;
+      background: none;
+    }
+  }
+  a:not(.nc-cite) {
+    color: var(--secondary);
+    text-decoration: underline;
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 3px;
+  }
+  table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    border-collapse: collapse;
+    font-size: 0.92em;
+    line-height: 1.5;
+  }
+  th,
+  td {
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--af-line);
+    text-align: left;
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--headerFont);
+    font-weight: 700;
+    border-bottom: 2px solid var(--af-ink);
+    white-space: nowrap;
+  }
+  tr:nth-child(even) td {
+    background: var(--highlight);
+  }
+  hr {
+    margin: 1.2em 0;
+    border: none;
+    border-top: 1.5px solid var(--af-line);
+  }
+  .nc-math-block {
+    display: block;
+    margin: 0.9em 0;
+    padding: 4px 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    text-align: center;
+  }
+  &.is-error {
+    padding: 12px 14px;
+    border: 1.5px dashed var(--af-ink);
+    border-radius: 6px;
+  }
+}
+
+.nc-cite-wrap {
+  line-height: 0;
+  margin: 0 1px;
+}
+.nc-cite {
+  display: inline-block;
+  min-width: 1.45em;
+  padding: 0 4px;
+  background: var(--af-lime);
+  color: var(--af-on-lime) !important;
+  border: 1px solid color-mix(in srgb, #{$af-ink-fixed} 25%, transparent);
+  font-family: var(--headerFont);
+  font-size: 0.7em;
+  font-weight: 700;
+  line-height: 1.55;
+  text-align: center;
+  text-decoration: none !important;
+  border-radius: 4px;
+  transition: transform 0.12s var(--af-ease);
+
+  &:hover {
+    transform: translateY(-1px);
+    box-shadow: 1.5px 1.5px 0 var(--af-ink);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--af-ink);
+  }
+}
+
+.nc-caret {
+  display: inline-block;
+  width: 0.55em;
+  height: 1.05em;
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  background: var(--af-lime);
+  animation: nc-blink 1s steps(2, start) infinite;
+}
+.nc-thinking {
+  color: var(--af-soft);
+  font-style: italic;
+
+  i {
+    display: inline-block;
+    width: 4px;
+    height: 4px;
+    margin-left: 3px;
+    border-radius: 50%;
+    background: currentColor;
+    animation: nc-dot 1.2s infinite ease-in-out;
+
+    &:nth-child(2) {
+      animation-delay: 0.15s;
+    }
+    &:nth-child(3) {
+      animation-delay: 0.3s;
+    }
+  }
+}
+
+/* ---------- sources row ---------- */
+.nc-sources {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1.5px dashed var(--af-line);
+}
+.nc-sources-label {
+  display: block;
+  margin-bottom: 8px;
+  font-family: var(--headerFont);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--af-muted);
+}
+.nc-sources-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.nc-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 4px 11px 4px 4px;
+  border: 1.5px solid var(--af-line);
+  border-radius: 8px;
+  background: var(--af-paper);
+  color: var(--af-ink) !important;
+  text-decoration: none !important;
+  transition:
+    border-color 0.12s,
+    background 0.12s;
+
+  &:hover {
+    border-color: var(--af-ink);
+    background: var(--af-lime-wash);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--af-ink);
+    outline-offset: 1px;
+  }
+}
+.nc-source-n {
+  flex: none;
+  min-width: 22px;
+  padding: 1px 5px;
+  background: var(--af-lime);
+  color: var(--af-on-lime);
+  border-radius: 4px;
+  font-family: var(--headerFont);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.6;
+  text-align: center;
+}
+.nc-source-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+.nc-source-title {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nc-source-heading {
+  font-size: 11.5px;
+  color: var(--af-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nc-note {
+  margin: 10px 0 0;
+  font-size: 13px;
+  font-style: italic;
+  color: var(--af-muted);
+}
+.nc-answer-actions {
+  display: flex;
+  gap: 2px;
+  margin-top: 6px;
+  margin-left: -8px;
+
+  .nc-icon-btn {
+    width: 30px;
+    height: 30px;
+    opacity: 0.6;
+  }
+  .nc-icon-btn:hover,
+  .nc-icon-btn:focus-visible,
+  .nc-icon-btn.is-done {
+    opacity: 1;
+  }
+}
+
+/* ================================================================== */
+/* Prepped promo card                                                  */
+/* ================================================================== */
+.nc-promo {
+  @include elevated(6px);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  margin-right: 6px; // room for the shadow
+  margin-bottom: 6px;
+  padding: 18px 20px 20px;
+  background: var(--af-paper);
+  color: var(--af-ink);
+  animation: nc-rise 0.4s var(--af-ease) both;
+
+  .nc-empty & {
+    margin-top: 26px;
+  }
+  &.is-big {
+    padding: 22px 22px 22px;
+
+    .nc-promo-title {
+      font-size: 24px;
+    }
+  }
+}
+.nc-promo-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-right: 28px; // dismiss button
+}
+.nc-promo-kicker {
+  @include af-kicker;
+}
+.nc-promo-days {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px 2px 7px;
+  background: var(--af-ink);
+  color: var(--af-paper);
+  font-family: var(--headerFont);
+  font-size: 12px;
+  font-weight: 700;
+
+  svg {
+    width: 14px;
+    height: 14px;
+  }
+}
+.nc-promo-title {
+  margin: 2px 0 0;
+  font-family: var(--headerFont);
+  font-size: 21px;
+  font-weight: 800;
+  line-height: 1.18;
+  letter-spacing: -0.02em;
+  color: inherit;
+}
+.nc-promo-sub {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--af-soft);
+}
+.nc-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+.nc-stat {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 6px 12px;
+  background: var(--af-lime-wash);
+  border-left: 3px solid var(--af-ink);
+}
+.nc-stat-num {
+  font-family: var(--headerFont);
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.1;
+  color: inherit !important;
+}
+.nc-stat-label {
+  font-size: 13px;
+  font-weight: 500;
+}
+.nc-promo-cta {
+  @include elevated(4px);
+  @include elevated-press(4px);
+  display: block;
+  margin: 6px 4px 4px 0;
+  padding: 12px 16px;
+  background: var(--af-lime);
+  color: var(--af-on-lime) !important;
+  font-family: var(--headerFont);
+  font-size: 15.5px;
+  font-weight: 800;
+  letter-spacing: -0.005em;
+  text-align: center;
+  text-decoration: none !important;
+  @include af-focus;
+}
+.nc-promo-x {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 30px;
+  height: 30px;
+
+  svg {
+    width: 15px;
+    height: 15px;
+  }
+}
+
+// ≤ 14 days to the exam: the whole card turns highlighter lime (fixed ink on fixed lime).
+.nc-promo.is-urgent {
+  background: var(--af-lime);
+  color: var(--af-on-lime);
+
+  .nc-promo-kicker {
+    background: $af-ink-fixed;
+    color: $af-lime-fixed;
+  }
+  .nc-promo-days {
+    background: $af-ink-fixed;
+    color: $af-lime-fixed;
+  }
+  .nc-promo-sub,
+  .nc-stat-label {
+    color: $af-ink-fixed;
+  }
+  .nc-stat {
+    background: rgba(19, 18, 24, 0.08);
+    border-left-color: $af-ink-fixed;
+  }
+  .nc-promo-cta {
+    --af-elev: #{$af-ink-fixed};
+    background: $af-ink-fixed;
+    color: $af-lime-fixed !important;
+  }
+  .nc-promo-x,
+  .nc-ticket-copy {
+    color: $af-ink-fixed;
+
+    &:hover {
+      background: rgba(19, 18, 24, 0.1);
+    }
+  }
+  .nc-ticket {
+    --af-notch: #{$af-lime-fixed};
+    --af-elev: #{$af-ink-fixed};
+    border-color: $af-ink-fixed;
+  }
+  .nc-ticket-label {
+    color: $af-ink-fixed;
+  }
+}
+
+// All Access Pass owners: a soft reminder, not a pitch.
+.nc-promo.is-pass:not(.is-urgent) {
+  .nc-promo-cta {
+    background: var(--af-paper);
+    color: var(--af-ink) !important;
+
+    &:hover {
+      background: var(--af-lime);
+      color: var(--af-on-lime) !important;
+    }
+  }
+}
+
+/* ---------- compact promo (empty state + after an answer) ---------- */
+.nc-promo-compact {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 12px 12px 14px;
+
+  .nc-empty & {
+    margin-top: 22px;
+  }
+}
+.nc-pc-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  background: var(--af-lime);
+  color: var(--af-on-lime);
+
+  svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+.nc-pc-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+.nc-pc-title {
+  font-family: var(--headerFont);
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: inherit !important; // beats the site-wide <strong> accent
+}
+.nc-pc-sub {
+  font-size: 13px;
+  color: var(--af-soft);
+}
+.nc-pc-cta {
+  @include elevated(4px);
+  @include elevated-press(4px);
+  flex: none;
+  margin: 0 4px 4px 0; // room for the shadow
+  padding: 7px 14px;
+  background: var(--af-lime);
+  color: var(--af-on-lime) !important;
+  font-family: var(--headerFont);
+  font-size: 13.5px;
+  font-weight: 800;
+  text-decoration: none !important;
+  white-space: nowrap;
+  @include af-focus;
+}
+.nc-pc-x {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-left: -4px;
+
+  svg {
+    width: 14px;
+    height: 14px;
+  }
+}
+.nc-promo-compact.is-urgent {
+  background: var(--af-lime);
+  color: var(--af-on-lime);
+
+  .nc-pc-icon {
+    background: $af-ink-fixed;
+    color: $af-lime-fixed;
+  }
+  .nc-pc-sub {
+    color: $af-ink-fixed;
+  }
+  .nc-pc-cta {
+    --af-elev: #{$af-ink-fixed};
+    background: $af-ink-fixed;
+    color: $af-lime-fixed !important;
+  }
+  .nc-pc-x {
+    color: $af-ink-fixed;
+
+    &:hover {
+      background: rgba(19, 18, 24, 0.1);
+    }
+  }
+}
+.nc-promo-compact.is-pass:not(.is-urgent) .nc-pc-cta {
+  background: var(--af-paper);
+  color: var(--af-ink) !important;
+}
+
+/* ---------- promo code ticket ---------- */
+.nc-ticket {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+  padding: 5px 5px 5px 16px;
+  border: 2px dashed var(--af-ink);
+  border-radius: 6px;
+
+  // punched notches, like a real ticket (filled with the card colour, inner half only)
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    width: 14px;
+    height: 14px;
+    margin-top: -7px;
+    border-radius: 50%;
+    border: 2px solid var(--af-elev, var(--af-ink));
+    background: var(--af-notch, var(--af-paper));
+  }
+  &::before {
+    left: -9px;
+    clip-path: inset(0 0 0 50%);
+  }
+  &::after {
+    right: -9px;
+    clip-path: inset(0 50% 0 0);
+  }
+}
+.nc-ticket-label {
+  font-family: var(--headerFont);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--af-muted);
+}
+.nc-ticket-code {
+  flex: 1;
+  font-family: var(--codeFont);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: inherit;
+  background: none !important;
+  padding: 0 !important;
+}
+
+/* ================================================================== */
+/* States + cards                                                      */
+/* ================================================================== */
+.nc-state {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  animation: nc-rise 0.35s var(--af-ease) both;
+}
+.nc-paused {
+  @include elevated(6px);
+  margin-right: 6px;
+  padding: 20px;
+}
+.nc-state-title {
+  margin: 0;
+  font-family: var(--headerFont);
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--af-ink);
+}
+.nc-state-text {
+  margin: 0 0 14px;
+  color: var(--af-soft);
+}
+
+.nc-card {
+  @include elevated(6px);
+  margin-right: 6px;
+  margin-bottom: 6px;
+  padding: 14px 16px;
+  background: var(--af-paper);
+  font-size: 14px;
+  animation: nc-rise 0.35s var(--af-ease) both;
+}
+.nc-card-x {
+  width: 28px;
+  height: 28px;
+
+  svg {
+    width: 14px;
+    height: 14px;
+  }
+}
+
+.nc-feedback {
+  .nc-fb-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: var(--headerFont);
+    margin-right: -6px;
+  }
+  .nc-fb-sub {
+    margin: 2px 0 12px;
+    font-size: 13px;
+    color: var(--af-muted);
+  }
+  &.is-thanks {
+    text-align: center;
+    padding: 20px 14px;
+  }
+}
+.nc-faces {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+}
+.nc-face {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 0 4px;
+  background: none;
+  border: 1.5px solid transparent;
+  border-radius: 8px;
+  color: var(--af-soft);
+  font-size: 11px;
+  transition:
+    background 0.12s,
+    color 0.12s;
+
+  &:hover {
+    color: var(--af-ink);
+    background: var(--highlight);
+  }
+  &.is-on {
+    background: var(--af-lime);
+    color: var(--af-on-lime);
+    border-color: var(--af-ink);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--af-ink);
+  }
+}
+.nc-fb-comment {
+  width: 100%;
+  margin-top: 10px;
+  padding: 8px 10px;
+  resize: vertical;
+  font: inherit;
+  color: var(--af-ink);
+  background: var(--af-paper);
+  border: 2px solid var(--af-ink);
+  border-radius: 6px;
+
+  &:focus {
+    outline: 2px solid var(--af-lime);
+  }
+}
+.nc-btn {
+  margin-top: 12px;
+  padding: 7px 16px;
+  background: var(--af-ink);
+  color: var(--af-paper);
+  border: 2px solid var(--af-ink);
+  border-radius: 999px;
+  font-family: var(--headerFont);
+  font-size: 13px;
+  font-weight: 700;
+
+  &:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+  &:not(:disabled):hover {
+    background: var(--af-lime);
+    color: var(--af-on-lime);
+  }
+  @include af-focus;
+}
+
+/* ---------- locked states (signed out / no access / unavailable) ---------- */
+.nc-panel.is-locked {
+  .nc-footer,
+  .nc-new,
+  .nc-scope {
+    display: none !important;
+  }
+}
+.nc-locked {
+  display: flex;
+  flex-direction: column;
+  max-width: 30rem;
+  padding: 16px 0 0;
+  animation: nc-rise 0.4s var(--af-ease) both;
+}
+.nc-locked-icon {
+  @include elevated(4px);
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  margin-bottom: 18px;
+  background: var(--af-lime);
+  color: var(--af-on-lime);
+
+  svg {
+    width: 26px;
+    height: 26px;
+  }
+}
+.nc-locked .nc-kicker {
+  margin-bottom: 8px;
+}
+.nc-locked-title {
+  margin: 0 0 8px;
+  font-family: var(--headerFont);
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+  color: var(--af-ink);
+}
+.nc-locked-text {
+  margin: 0 0 20px;
+  font-size: 15.5px;
+  line-height: 1.6;
+  color: var(--af-soft);
+}
+.nc-locked-fine {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--af-muted);
+}
+.nc-chips-preview {
+  margin-bottom: 24px;
+}
+.nc-chip-ghost {
+  cursor: default;
+  user-select: none;
+  border-style: dashed;
+  color: var(--af-soft);
+
+  &:hover {
+    transform: none;
+    background: var(--af-paper);
+    color: var(--af-soft);
+
+    &::before {
+      color: var(--af-muted);
+    }
+  }
+}
+.nc-primary {
+  @include elevated(4px);
+  @include elevated-press(4px);
+  width: calc(100% - 4px);
+  padding: 13px 16px;
+  background: var(--af-lime);
+  color: var(--af-on-lime);
+  font-family: var(--headerFont);
+  font-size: 15.5px;
+  font-weight: 800;
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+  @include af-focus;
+}
+
+/* ---------- toast ---------- */
+.nc-toast {
+  position: absolute;
+  left: 22px;
+  right: 22px;
+  bottom: 160px;
+  padding: 10px 14px;
+  background: var(--af-ink);
+  color: var(--af-paper);
+  font-size: 13.5px;
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+  opacity: 0;
+  transform: translateY(8px);
+  pointer-events: none;
+  transition:
+    opacity 0.2s,
+    transform 0.2s var(--af-ease);
+
+  &.is-on {
+    opacity: 1;
+    transform: none;
+  }
+  &:empty {
+    display: none;
+  }
+}
+
+/* ---------- footer / composer ---------- */
+.nc-footer {
+  flex: none;
+  padding: 12px 26px 14px 22px;
+  border-top: 1.5px solid var(--af-line);
+  background: var(--af-paper);
+
+  & > * {
+    max-width: 44rem;
+    margin-left: auto;
+    margin-right: auto;
+  }
+}
+.nc-composer {
+  @include elevated(4px);
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 6px 6px 6px 16px;
+  background: var(--af-field);
+
+  // focus is shown by the caret, the bright field and the send button turning lime — a ring would
+  // cut across the chamfered shadow
+}
+.nc-input {
+  flex: 1;
+  min-height: 24px;
+  margin: 6px 0;
+  padding: 0;
+  resize: none;
+  overflow-y: hidden;
+  font: inherit;
+  font-size: 15.5px;
+  line-height: 1.45;
+  color: var(--af-ink);
+  background: none;
+  border: none;
+  outline: none;
+
+  &::placeholder {
+    color: var(--af-soft);
+    opacity: 0.75;
+  }
+  &:disabled {
+    opacity: 0.6;
+  }
+}
+.nc-send {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  background: var(--af-lime);
+  color: var(--af-on-lime);
+  border: 2px solid var(--af-ink);
+  transition:
+    background 0.14s,
+    color 0.14s,
+    transform 0.14s var(--af-ease);
+
+  &:disabled {
+    background: transparent;
+    color: var(--af-muted);
+    border-color: var(--af-line);
+    cursor: default;
+  }
+  &:not(:disabled):hover {
+    background: var(--af-ink);
+    color: var(--af-lime);
+    transform: translateY(-1px);
+  }
+  &.is-stop {
+    background: var(--af-lime);
+    color: var(--af-on-lime);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--af-ink);
+    outline-offset: 2px;
+  }
+}
+.nc-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+
+  &:has(.nc-quota[hidden]):has(.nc-counter:empty) {
+    display: none;
+  }
+}
+.nc-counter {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--af-muted);
+
+  &:empty {
+    display: none;
+  }
+  &.is-hot {
+    color: var(--af-ink);
+    font-weight: 700;
+  }
+}
+.nc-quota {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--af-soft);
+
+  &[hidden] {
+    display: none;
+  }
+  .nc-bar {
+    flex: 0 0 72px;
+    height: 6px;
+    overflow: hidden;
+    background: var(--af-line);
+    border: 1px solid var(--af-ink);
+
+    i {
+      display: block;
+      height: 100%;
+      background: var(--af-lime);
+      transition: width 0.5s var(--af-ease);
+    }
+  }
+  &.is-empty .nc-quota-text {
+    color: var(--af-ink);
+    font-weight: 700;
+  }
+}
+.nc-fine {
+  margin: 8px auto 0; // centred like the composer (footer children share max-width 44rem)
+  font-size: 11.5px;
+  color: var(--af-muted);
+}
+.nc-linkbtn {
+  margin-left: 6px;
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--af-soft);
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+
+  &::before {
+    content: "·";
+    text-decoration: none;
+    display: inline-block;
+    margin-right: 6px; // inline-block drops the trailing space, so space it explicitly
+    color: var(--af-muted);
+  }
+  &:hover {
+    color: var(--af-ink);
+  }
+  &[hidden] {
+    display: none;
+  }
+}
+
+/* ================================================================== */
+/* Mobile: bottom sheet                                                */
+/* ================================================================== */
+@media all and ($mobile) {
+  .nc-launcher {
+    right: 16px;
+    bottom: 16px;
+
+    .nc-kbd {
+      display: none;
+    }
+  }
+  .nc-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 605;
+    background: rgba(19, 18, 24, 0.5);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s;
+
+    .nc-root.is-open & {
+      opacity: 1;
+      pointer-events: auto;
+    }
+  }
+  .nc-root[data-mode] .nc-panel {
+    width: 100%;
+  }
+  .nc-panel {
+    top: auto;
+    left: 0;
+    width: 100%;
+    height: 94vh;
+    height: 94dvh;
+    border-left: none;
+    border-top: 2px solid var(--af-ink);
+    border-radius: 18px 18px 0 0;
+    box-shadow: 0 -12px 40px -12px rgba(19, 18, 24, 0.4);
+    transform: translateY(105%);
+  }
+  .nc-handle {
+    display: flex;
+    flex: none;
+    justify-content: center;
+    padding: 9px 0 0;
+    touch-action: none;
+
+    span {
+      width: 42px;
+      height: 5px;
+      border-radius: 3px;
+      background: var(--af-muted);
+      opacity: 0.6;
+    }
+  }
+  .nc-header {
+    padding: 8px 12px 12px 16px;
+    touch-action: none;
+  }
+  .nc-mark {
+    width: 34px;
+    height: 34px;
+  }
+  .nc-title {
+    font-size: 18px;
+  }
+  .nc-promo-compact {
+    flex-wrap: wrap;
+
+    .nc-pc-cta {
+      flex: 1 1 100%;
+      text-align: center;
+    }
+  }
+  .nc-scroll {
+    padding: 20px 16px 10px;
+  }
+  .nc-empty-title {
+    font-size: 24px;
+  }
+  .nc-bubble {
+    max-width: 88%;
+  }
+  .nc-answer {
+    font-size: 15.5px;
+    line-height: 1.65;
+  }
+  .nc-promo {
+    padding: 16px 16px 18px;
+
+    &.is-big .nc-promo-title {
+      font-size: 21px;
+    }
+  }
+  .nc-promo-title {
+    font-size: 19px;
+  }
+  .nc-locked-title {
+    font-size: 26px;
+  }
+  .nc-toast {
+    left: 16px;
+    right: 16px;
+    bottom: 170px;
+  }
+  .nc-input {
+    font-size: 16px; // avoid iOS zoom
+  }
+  .nc-footer {
+    padding: 10px 16px max(12px, env(safe-area-inset-bottom));
+  }
+}
+
+/* ================================================================== */
+/* Motion                                                              */
+/* ================================================================== */
+@keyframes nc-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes nc-blink {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes nc-dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page,
+  .nc-panel,
+  .nc-launcher,
+  .nc-backdrop,
+  .nc-chip,
+  .nc-promo-cta,
+  .nc-pc-cta,
+  .nc-primary,
+  .nc-toast,
+  .nc-bar i {
+    transition: none !important;
+  }
+  .nc-turn,
+  .nc-empty,
+  .nc-state,
+  .nc-card,
+  .nc-promo,
+  .nc-locked,
+  .nc-thinking i {
+    animation: none !important;
+  }
+  .nc-caret {
+    animation: none;
+  }
+  .nc-scroll {
+    scroll-behavior: auto;
+  }
+}
+
+// Practice card placed by the model inside an answer: give it room within the text flow.
+.nc-answer > .nc-promo {
+  margin: 18px 6px 22px 0;
+}
+
+// Chat paused / disabled: no launcher. A panel that's already open stays (showing the paused
+// state) until it's closed.
+:root.askflo-off .nc-root:not(.is-open) {
+  display: none !important;
+}

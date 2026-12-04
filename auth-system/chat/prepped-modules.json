@@ -1,0 +1,46 @@
+{
+  "homeUrl": "https://exams.koeni.dev/tum/mim",
+  "syncedAt": "2026-12-04T16:38:34.600Z",
+  "modules": {
+    "Strategic--and--International-Management": {
+      "classSlug": "sim",
+      "className": "Strategic & International Management",
+      "examDate": "2026-12-17",
+      "examCount": 24,
+      "freeCount": 3,
+      "url": "https://exams.koeni.dev/tum/mim/sim"
+    },
+    "Empirical-Research-in-Management-and-Economics": {
+      "classSlug": "empirical",
+      "className": "Empirical Research in Management and Economics",
+      "examDate": "2027-02-18",
+      "examCount": 25,
+      "freeCount": 2,
+      "url": "https://exams.koeni.dev/tum/mim/empirical"
+    },
+    "Principles-of-Economics": {
+      "classSlug": "econ101",
+      "className": "Principles of Economics",
+      "examDate": "2027-02-08",
+      "examCount": 15,
+      "freeCount": 1,
+      "url": "https://exams.koeni.dev/tum/mim/econ101"
+    },
+    "Financial-Accounting": {
+      "classSlug": "fa",
+      "className": "Financial Accounting",
+      "examDate": "2027-02-22",
+      "examCount": 10,
+      "freeCount": 1,
+      "url": "https://exams.koeni.dev/tum/mim/fa"
+    },
+    "Investment--and--Financial-Management": {
+      "classSlug": "ifm",
+      "className": "Investment & Financial Management",
+      "examDate": "2027-02-22",
+      "examCount": 19,
+      "freeCount": 1,
+      "url": "https://exams.koeni.dev/tum/mim/ifm"
+    }
+  }
+}

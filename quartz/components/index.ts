@@ -25,6 +25,8 @@ import Comments from "./Comments"
 import ConditionalRender from "./ConditionalRender"
 import RandomRedirect from "./RandomRedirect"
 import Flex from "./Flex"
+import NotesChat from "./NotesChat"
+import AskFloBanner from "./AskFloBanner"
 
 export {
   ArticleTitle,
@@ -54,4 +56,6 @@ export {
   Flex,
   ConditionalRender,
   RandomRedirect,
+  NotesChat,
+  AskFloBanner,
 }
