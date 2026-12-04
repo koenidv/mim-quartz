@@ -117,6 +117,18 @@ export function hasPreppedModule(module: string): boolean {
   return Boolean(loadConfig().modules[module])
 }
 
+export function getPreppedModulesSummary(): { slug: string; className: string; examDate: string | null }[] {
+  const cfg = loadConfig()
+  const out: { slug: string; className: string; examDate: string | null }[] = []
+  for (const [slug, entry] of Object.entries(cfg.modules)) {
+    if (!entry || (typeof entry !== "string" && typeof entry !== "object")) continue
+    const m = toModule(entry as any)
+    if (!m.url) continue
+    out.push({ slug, className: m.className || slug, examDate: m.examDate })
+  }
+  return out
+}
+
 /** Exam date (YYYY-MM-DD) Prepped has for this module, if any — may be outdated (past). */
 export function preppedExamDate(module: string): string | null {
   const entry = loadConfig().modules[module]

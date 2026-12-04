@@ -167,18 +167,25 @@ export function shortClassName(name: string, maxLen = 24): string {
  */
 export const PREPPED_TOKEN = "[[PREPPED]]"
 export const PREPPED_SLOT = "\uE020"
-const TOKEN_RE = /\[\[\s*PREPPED\s*\]\]/gi
+const TOKEN_RE = /\[\[\s*PREPPED(?:\s*:\s*([a-zA-Z0-9._-]+))?\s*\]\]/gi
 
 export function hasPreppedToken(text: string): boolean {
   TOKEN_RE.lastIndex = 0
   return TOKEN_RE.test(text ?? "")
 }
 
+/** Module slug from the first `[[PREPPED:slug]]` token, if the model specified one. */
+export function extractPreppedModule(text: string): string | null {
+  TOKEN_RE.lastIndex = 0
+  const m = TOKEN_RE.exec(text ?? "")
+  return m?.[1] || null
+}
+
 export function preparePreppedSlot(text: string, opts: { allowCard: boolean; streaming?: boolean }): string {
   let out = text ?? ""
   if (opts.streaming) {
-    // hide a token that is still arriving ("[[PREP…") at the very end
-    const m = out.match(/\[(\[(\s*P(R(E(P(P(E(D(\s*\]?)?)?)?)?)?)?)?)?)?$/i)
+    // hide a token that is still arriving ("[[PREP…", "[[PREPPED:sim…") at the very end
+    const m = out.match(/\[(?:\[(?:\s*P(?:R(?:E(?:P(?:P(?:E(?:D(?:\s*:\s*[^\]\n]*)?)?)?)?)?)?)?)?\s*\]?)?$/i)
     if (m && m[0].length > 0 && !/\]\]$/.test(m[0])) out = out.slice(0, out.length - m[0].length)
   }
   let first = true

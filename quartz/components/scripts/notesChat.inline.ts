@@ -27,6 +27,7 @@ import {
   shortClassName,
   preparePreppedSlot,
   hasPreppedToken,
+  extractPreppedModule,
   stripPreppedToken,
   PREPPED_SLOT,
 } from "./notesChatLib"
@@ -559,6 +560,20 @@ const PURIFY_CFG = {
 /** In-answer Prepped cards, one per answer element (re-used across streaming repaints). */
 const inAnswerCards = new WeakMap<HTMLElement, HTMLElement>()
 
+function resolveCardModule(scope: string, text: string, sources: ChatSource[]): string | null {
+  if (scope !== "all") return preppedFor(scope) ? scope : null
+  const explicit = extractPreppedModule(text)
+  if (explicit && preppedFor(explicit)) return explicit
+  if (!hasPreppedToken(text)) return null
+  const counts = new Map<string, number>()
+  for (const s of sources) {
+    const mod = s.slug.split("/")[0]
+    if (mod && preppedFor(mod)) counts.set(mod, (counts.get(mod) ?? 0) + 1)
+  }
+  if (counts.size === 1) return counts.keys().next().value ?? null
+  return null
+}
+
 function renderAnswer(
   target: HTMLElement,
   text: string,
@@ -567,8 +582,8 @@ function renderAnswer(
 ) {
   setupPurify()
   const slug = scopeKey()
-  const allowCard = !!opts.allowCard && slug !== "all" && !!preppedFor(slug)
-  const withSlot = preparePreppedSlot(text, { allowCard, streaming: opts.streaming })
+  const cardModule = opts.allowCard ? resolveCardModule(slug, text, sources) : null
+  const withSlot = preparePreppedSlot(text, { allowCard: !!cardModule, streaming: opts.streaming })
   const { text: protectedText, items } = extractMath(withSlot)
   const html = md.parse(protectedText, { async: false }) as string
   const clean = DOMPurify.sanitize(html, PURIFY_CFG) as unknown as string
@@ -578,8 +593,8 @@ function renderAnswer(
   const slot = Array.from(target.querySelectorAll("p")).find((p) => p.textContent?.trim() === PREPPED_SLOT)
   if (slot) {
     let card = inAnswerCards.get(target) ?? null
-    if (!card) {
-      card = compactPromo("in_answer", slug)
+    if (!card && cardModule) {
+      card = compactPromo("in_answer", cardModule)
       if (card) inAnswerCards.set(target, card)
     }
     if (card) slot.replaceWith(card)

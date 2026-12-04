@@ -28,7 +28,7 @@ import {
   refund,
 } from "./limits"
 import { berlinToday, buildSystemPrompt, buildUserTurn, sanitizeHistory, VerbatimGuard } from "./prompt"
-import { getPreppedInfo, hasPreppedModule, preppedExamDate } from "./prepped"
+import { getPreppedInfo, getPreppedModulesSummary, hasPreppedModule, preppedExamDate } from "./prepped"
 import { safe, isSameOrigin } from "./http"
 import { warmLiveCatalog } from "./prepped-catalog"
 import { gradeContext, loadGradeStats } from "./grades"
@@ -229,6 +229,7 @@ export function registerChatRoutes(app: express.Express, deps: Deps) {
       const moduleScope = scope !== "all" ? scope : null
       const system = buildSystemPrompt(scopeTitle, {
         preppedMapped: Boolean(moduleScope && hasPreppedModule(moduleScope)),
+        preppedModules: moduleScope ? undefined : getPreppedModulesSummary(),
         today: berlinToday(),
         examDate: moduleScope ? preppedExamDate(moduleScope) : null,
         gradeStats: gradeContext(loadGradeStats(), moduleScope),

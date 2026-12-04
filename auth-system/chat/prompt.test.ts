@@ -102,3 +102,18 @@ test("buildSystemPrompt passes on only upcoming exam dates", () => {
   assert.doesNotMatch(buildSystemPrompt("FA", { today, examDate: "garbage" }), /next exam/)
   assert.equal(berlinToday(new Date("2026-12-31T23:30:00Z")), "2027-01-01")
 })
+
+test("buildSystemPrompt lists Prepped-supported modules in all-notes scope", () => {
+  const today = "2026-12-04"
+  const p = buildSystemPrompt("all notes", {
+    today,
+    preppedModules: [
+      { slug: "Financial-Accounting", className: "Financial Accounting", examDate: "2027-02-22" },
+      { slug: "Old-Module", className: "Old Module", examDate: "2025-01-01" },
+    ],
+  })
+  assert.match(p, /Financial-Accounting → Financial Accounting \(next exam: 2027-02-22\)/)
+  assert.match(p, /Old-Module → Old Module/)
+  assert.doesNotMatch(p, /2025-01-01/)
+  assert.match(p, /\[\[PREPPED:module-slug\]\]/)
+})

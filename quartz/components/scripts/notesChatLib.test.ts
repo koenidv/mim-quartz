@@ -12,6 +12,7 @@ import {
   pickTeaserClass,
   preparePreppedSlot,
   hasPreppedToken,
+  extractPreppedModule,
   stripPreppedToken,
   PREPPED_SLOT,
 } from "./notesChatLib"
@@ -119,6 +120,17 @@ test("Prepped token: first occurrence becomes a slot, others removed, partial to
   assert.equal(preparePreppedSlot("Some answer [", { allowCard: true, streaming: true }), "Some answer ")
   assert.equal(preparePreppedSlot("an array [1]", { allowCard: true, streaming: true }), "an array [1]")
   assert.ok(hasPreppedToken("x [[ prepped ]] y"))
+  assert.ok(hasPreppedToken("x [[PREPPED:Financial-Accounting]] y"))
+  assert.equal(extractPreppedModule("x [[PREPPED:Financial-Accounting]] y"), "Financial-Accounting")
+  assert.equal(extractPreppedModule("x [[PREPPED]] y"), null)
+  assert.equal(
+    preparePreppedSlot("Some answer [[PREPPED:Financial-Acc", { allowCard: true, streaming: true }),
+    "Some answer ",
+  )
+  assert.equal(
+    preparePreppedSlot("Some answer\n[[PREPPED:Financial-Accounting]]", { allowCard: true }),
+    `Some answer\n\n\n${PREPPED_SLOT}\n\n`,
+  )
   assert.ok(!hasPreppedToken("no card here [[1]]"))
-  assert.equal(stripPreppedToken("A\n\n[[PREPPED]]\n\nB"), "A\n\nB")
+  assert.equal(stripPreppedToken("A\n\n[[PREPPED:Financial-Accounting]]\n\nB"), "A\n\nB")
 })
