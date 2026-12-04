@@ -45,32 +45,129 @@ export function registerChatAdmin(app: express.Express, deps: Deps) {
 
   async function renderDashboard(newToken?: { token: string; label: string }) {
     const today = `(now() AT TIME ZONE 'Europe/Berlin')::date`
-    const [daily, week, top, fb, avg, cta, paused, tokens] = await Promise.all([
-      pool.query(`SELECT requests, input_tokens, output_tokens FROM chat_daily WHERE day = ${today}`),
-      pool.query(
-        `SELECT COALESCE(sum(requests),0)::int AS requests, COALESCE(sum(input_tokens),0)::bigint AS input_tokens,
-                COALESCE(sum(output_tokens),0)::bigint AS output_tokens
-         FROM chat_daily WHERE day > ${today} - 7`,
-      ),
-      pool.query(
-        `SELECT u.email, u.name, c.count FROM chat_usage c LEFT JOIN users u ON u.email = c.email
-         WHERE c.day = ${today} ORDER BY c.count DESC LIMIT 5`,
-      ),
+    const RANGES = [
+      { key: "today", label: "Today", heading: "today", dailyWhere: `day = ${today}`, fbWhere: `(created_at AT TIME ZONE 'Europe/Berlin')::date = ${today}` },
+      { key: "week", label: "7 days", heading: "last 7 days", dailyWhere: `day > ${today} - 7`, fbWhere: `(created_at AT TIME ZONE 'Europe/Berlin')::date > ${today} - 7` },
+      { key: "month", label: "30 days", heading: "last 30 days", dailyWhere: `day > ${today} - 30`, fbWhere: `(created_at AT TIME ZONE 'Europe/Berlin')::date > ${today} - 30` },
+      { key: "all", label: "All time", heading: "all time", dailyWhere: `true`, fbWhere: `true` },
+    ] as const
+
+    const rangeResults = await Promise.all(
+      RANGES.map(async (r) => {
+        const [usage, top, cta, avg] = await Promise.all([
+          pool.query(
+            `SELECT COALESCE(sum(requests),0)::int AS requests, COALESCE(sum(input_tokens),0)::bigint AS input_tokens,
+                    COALESCE(sum(output_tokens),0)::bigint AS output_tokens
+             FROM chat_daily WHERE ${r.dailyWhere}`,
+          ),
+          pool.query(
+            `SELECT u.email, u.name, COALESCE(sum(c.count),0)::int AS count
+             FROM chat_usage c LEFT JOIN users u ON u.email = c.email
+             WHERE ${r.dailyWhere.replace(/\bday\b/g, "c.day")}
+             GROUP BY u.email, u.name ORDER BY count DESC LIMIT 5`,
+          ),
+          pool.query(
+            `SELECT touchpoint, COALESCE(sum(shown),0)::int AS shown, COALESCE(sum(clicked),0)::int AS clicked
+             FROM chat_cta WHERE ${r.dailyWhere} GROUP BY touchpoint ORDER BY touchpoint`,
+          ),
+          pool.query(`SELECT round(avg(rating)::numeric, 2) AS avg, count(*)::int AS n FROM chat_feedback WHERE ${r.fbWhere}`),
+        ])
+        return {
+          ...r,
+          u: usage.rows[0] ?? { requests: 0, input_tokens: 0, output_tokens: 0 },
+          top: top.rows,
+          cta: cta.rows,
+          avg: avg.rows[0] ?? { avg: null, n: 0 },
+        }
+      }),
+    )
+
+    const [fb, paused, tokens] = await Promise.all([
       pool.query(`SELECT rating, comment, scope, created_at FROM chat_feedback ORDER BY created_at DESC LIMIT 50`),
-      pool.query(`SELECT round(avg(rating)::numeric, 2) AS avg, count(*)::int AS n FROM chat_feedback`),
-      pool.query(
-        `SELECT touchpoint, sum(shown)::int AS shown, sum(clicked)::int AS clicked
-         FROM chat_cta WHERE day > ${today} - 30 GROUP BY touchpoint ORDER BY touchpoint`,
-      ),
       isPaused(pool),
       listMcpTokens(pool),
     ])
-    const d = daily.rows[0] ?? { requests: 0, input_tokens: 0, output_tokens: 0 }
-    const w = week.rows[0]
+
     const priceIn = parseFloat(process.env.CHAT_PRICE_INPUT_PER_M || "0.10")
     const priceOut = parseFloat(process.env.CHAT_PRICE_OUTPUT_PER_M || "0.40")
     const cost = (i: number, o: number) => ((i / 1e6) * priceIn + (o / 1e6) * priceOut).toFixed(3)
     const pct = (v: number, max: number) => Math.min(100, Math.round((v / max) * 100))
+
+    const tabsHtml = `
+      <style>
+        .chat-tabs { display: inline-flex; gap: 0.25rem; padding: 0.25rem; border: 1px solid var(--lightgray); border-radius: 8px; margin-top: 1.5rem; background: var(--light); }
+        .chat-tab { border: none; background: transparent; color: var(--gray); padding: 0.45rem 0.9rem; border-radius: 6px; font-weight: 600; cursor: pointer; margin: 0; font-size: 0.9rem; }
+        .chat-tab:hover { color: var(--dark); }
+        .chat-tab.is-active { background: var(--secondary); color: var(--light); }
+        .chat-range-panel[hidden] { display: none; }
+      </style>
+      <div class="chat-tabs" role="tablist" aria-label="Statistics range">
+        ${rangeResults
+          .map(
+            (r, i) =>
+              `<button type="button" class="chat-tab${i === 0 ? " is-active" : ""}" role="tab" aria-selected="${i === 0}" data-range-tab="${r.key}">${r.label}</button>`,
+          )
+          .join("")}
+      </div>
+      ${rangeResults
+        .map((r, i) => {
+          const isToday = r.key === "today"
+          const reqSub = isToday ? ` (${pct(r.u.requests, limitsConfig.globalDailyRequests)}% of cap)` : ""
+          const inSub = isToday ? ` (${pct(Number(r.u.input_tokens), limitsConfig.globalDailyInputTokens)}%)` : ""
+          return `
+          <div class="chat-range-panel" data-range-panel="${r.key}"${i === 0 ? "" : " hidden"}>
+            <div class="stats-grid" style="margin-top:1rem;">
+              <div class="stat-card"><div class="stat-value">${r.u.requests}</div><div class="stat-label">Questions ${r.heading}${reqSub}</div></div>
+              <div class="stat-card"><div class="stat-value">${Number(r.u.input_tokens).toLocaleString("en")}</div><div class="stat-label">Input tokens ${r.heading}${inSub}</div></div>
+              <div class="stat-card"><div class="stat-value">${Number(r.u.output_tokens).toLocaleString("en")}</div><div class="stat-label">Output tokens ${r.heading}</div></div>
+              <div class="stat-card"><div class="stat-value">$${cost(Number(r.u.input_tokens), Number(r.u.output_tokens))}</div><div class="stat-label">Est. cost ${r.heading}</div></div>
+              <div class="stat-card"><div class="stat-value">${r.avg.avg ?? "—"}</div><div class="stat-label">Avg rating (${r.avg.n})</div></div>
+            </div>
+            <p><small>Cost is an estimate from CHAT_PRICE_INPUT_PER_M / CHAT_PRICE_OUTPUT_PER_M (USD per 1M tokens). The real numbers are in Google Cloud billing.</small></p>
+
+            <h2>Top users (${r.heading})</h2>
+            <div class="card">${
+              r.top.length
+                ? `<table><thead><tr><th>Name</th><th>Email</th><th>Questions</th></tr></thead><tbody>${r.top
+                    .map((u: any) => `<tr><td>${esc(u.name || "—")}</td><td>${esc(u.email)} <small>(${anonId(u.email)})</small></td><td>${u.count}</td></tr>`)
+                    .join("")}</tbody></table>`
+                : `<div class="empty-state">No questions (${r.heading}).</div>`
+            }</div>
+
+            <h2>Prepped CTAs (${r.heading})</h2>
+            <div class="card">${
+              r.cta.length
+                ? `<table><thead><tr><th>Touchpoint</th><th>Shown</th><th>Clicked</th><th>CTR</th></tr></thead><tbody>${r.cta
+                    .map(
+                      (c: any) =>
+                        `<tr><td>${esc(c.touchpoint)}</td><td>${c.shown}</td><td>${c.clicked}</td><td>${c.shown ? ((c.clicked / c.shown) * 100).toFixed(1) + "%" : "—"}</td></tr>`,
+                    )
+                    .join("")}</tbody></table>`
+                : `<div class="empty-state">No CTA events (${r.heading}).</div>`
+            }</div>
+          </div>`
+        })
+        .join("")}
+      <script>
+        (function () {
+          var tabs = document.querySelectorAll('[data-range-tab]');
+          var panels = document.querySelectorAll('[data-range-panel]');
+          tabs.forEach(function (tab) {
+            tab.addEventListener('click', function () {
+              var key = tab.getAttribute('data-range-tab');
+              tabs.forEach(function (t) {
+                var on = t === tab;
+                t.classList.toggle('is-active', on);
+                t.setAttribute('aria-selected', on ? 'true' : 'false');
+              });
+              panels.forEach(function (p) {
+                p.hidden = p.getAttribute('data-range-panel') !== key;
+              });
+            });
+          });
+        })();
+      </script>
+    `
 
     return renderPage(
       "Chat",
@@ -88,35 +185,7 @@ export function registerChatAdmin(app: express.Express, deps: Deps) {
         </form>
       </div>
 
-      <div class="stats-grid" style="margin-top:1.5rem;">
-        <div class="stat-card"><div class="stat-value">${d.requests}</div><div class="stat-label">Questions today (${pct(d.requests, limitsConfig.globalDailyRequests)}% of cap)</div></div>
-        <div class="stat-card"><div class="stat-value">${Number(d.input_tokens).toLocaleString("en")}</div><div class="stat-label">Input tokens today (${pct(Number(d.input_tokens), limitsConfig.globalDailyInputTokens)}%)</div></div>
-        <div class="stat-card"><div class="stat-value">$${cost(Number(d.input_tokens), Number(d.output_tokens))}</div><div class="stat-label">Est. cost today</div></div>
-        <div class="stat-card"><div class="stat-value">$${cost(Number(w.input_tokens), Number(w.output_tokens))}</div><div class="stat-label">Est. cost 7 days (${w.requests} q)</div></div>
-        <div class="stat-card"><div class="stat-value">${avg.rows[0].avg ?? "—"}</div><div class="stat-label">Avg rating (${avg.rows[0].n})</div></div>
-      </div>
-      <p><small>Cost is an estimate from CHAT_PRICE_INPUT_PER_M / CHAT_PRICE_OUTPUT_PER_M (USD per 1M tokens). The real numbers are in Google Cloud billing.</small></p>
-
-      <h2>Top users today</h2>
-      <div class="card">${
-        top.rows.length
-          ? `<table><thead><tr><th>Name</th><th>Email</th><th>Questions</th></tr></thead><tbody>${top.rows
-              .map((r: any) => `<tr><td>${esc(r.name || "—")}</td><td>${esc(r.email)} <small>(${anonId(r.email)})</small></td><td>${r.count}</td></tr>`)
-              .join("")}</tbody></table>`
-          : '<div class="empty-state">No questions today.</div>'
-      }</div>
-
-      <h2>Prepped CTAs (30 days)</h2>
-      <div class="card">${
-        cta.rows.length
-          ? `<table><thead><tr><th>Touchpoint</th><th>Shown</th><th>Clicked</th><th>CTR</th></tr></thead><tbody>${cta.rows
-              .map(
-                (r: any) =>
-                  `<tr><td>${esc(r.touchpoint)}</td><td>${r.shown}</td><td>${r.clicked}</td><td>${r.shown ? ((r.clicked / r.shown) * 100).toFixed(1) + "%" : "—"}</td></tr>`,
-              )
-              .join("")}</tbody></table>`
-          : '<div class="empty-state">No CTA events yet.</div>'
-      }</div>
+      ${tabsHtml}
 
       <h2>Feature feedback</h2>
       <div class="card">${
