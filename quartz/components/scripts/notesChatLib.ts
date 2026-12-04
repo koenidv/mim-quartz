@@ -40,12 +40,20 @@ export function extractMath(text: string): { text: string; items: string[] } {
   return { text: out, items }
 }
 
+/** Strip accidental prompt-tag citations like "[grade_statistics]" or "[3, grade_statistics]". */
+export function cleanCitationTags(text: string): string {
+  return (text ?? "")
+    .replace(/\[\s*grade_statistics\s*\]/gi, "")
+    .replace(/\[([^\]]*?),\s*grade_statistics\s*\]/gi, "[$1]")
+    .replace(/\[\s*grade_statistics\s*,\s*([^\]]*?)\]/gi, "[$1]")
+}
+
 /** Citation numbers like "[1]", "[2, 3]" → [1] / [2,3]. */
 export const CITATION_RE = /\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\]/g
 
 export function citedNumbers(text: string): number[] {
   const seen: number[] = []
-  for (const m of text.matchAll(CITATION_RE)) {
+  for (const m of cleanCitationTags(text).matchAll(CITATION_RE)) {
     for (const part of m[1].split(",")) {
       const n = parseInt(part.trim(), 10)
       if (!seen.includes(n)) seen.push(n)

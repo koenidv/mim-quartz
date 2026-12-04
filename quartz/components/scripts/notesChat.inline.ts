@@ -18,6 +18,7 @@ import { CHAT_LOGIN_URL, CHAT_REQUEST_ACCESS_URL } from "../../../auth-system/ch
 import {
   parseSSEChunk,
   extractMath,
+  cleanCitationTags,
   CITATION_RE,
   citedNumbers,
   MATH_OPEN,
@@ -583,7 +584,7 @@ function renderAnswer(
   setupPurify()
   const slug = scopeKey()
   const cardModule = opts.allowCard ? resolveCardModule(slug, text, sources) : null
-  const withSlot = preparePreppedSlot(text, { allowCard: !!cardModule, streaming: opts.streaming })
+  const withSlot = preparePreppedSlot(cleanCitationTags(text), { allowCard: !!cardModule, streaming: opts.streaming })
   const { text: protectedText, items } = extractMath(withSlot)
   const html = md.parse(protectedText, { async: false }) as string
   const clean = DOMPurify.sanitize(html, PURIFY_CFG) as unknown as string
@@ -1541,7 +1542,7 @@ async function run(
   if (!isLimited() && !status?.paused && isOpen) (refs.input as HTMLElement).focus({ preventScroll: true })
   if (pendingSync) {
     pendingSync = false
-    syncScopeFromLocation()
+    syncScopeFromLocation(isOpen)
     renderAll()
   } else if (isLimited() && scope === scopeKey() && !refs.messages.querySelector(".nc-limit")) {
     // never two big promos at once: the limit card replaces the after-answer card
@@ -1905,14 +1906,17 @@ function onKey(e: KeyboardEvent) {
 }
 
 /* ---------- navigation / mounting ---------- */
-function syncScopeFromLocation() {
+function syncScopeFromLocation(preserveAll = false) {
   currentSlug = decodeURIComponent(location.pathname).replace(/^\/+|\/+$/g, "")
   const first = currentSlug.split("/")[0]
   const prev = currentModule
   const mod = status?.modules.find((m) => m.slug === first && m.slug !== "general")
   // single-segment pages that are the module folder index still count as the module
   currentModule = mod ? mod.slug : null
-  if (currentModule !== prev) scopeChoice = currentModule ? "module" : "all"
+  if (currentModule !== prev) {
+    if (preserveAll && scopeChoice === "all") return
+    scopeChoice = currentModule ? "module" : "all"
+  }
 }
 
 /**
@@ -1942,7 +1946,7 @@ function onNav() {
     return
   }
   const before = scopeKey()
-  syncScopeFromLocation()
+  syncScopeFromLocation(isOpen)
   if (before !== scopeKey()) renderAll()
   else renderHeader()
 }

@@ -3,6 +3,7 @@ import assert from "node:assert"
 import {
   parseSSEChunk,
   extractMath,
+  cleanCitationTags,
   citedNumbers,
   dateKeyInZone,
   daysUntilExam,
@@ -34,7 +35,11 @@ test("math extraction", () => {
   assert.deepEqual(r.items.slice(0, 2), ["$$a+b$$", "$x^2$"])
   assert.ok(r.text.includes("$5 and $6"))
 })
-test("citations", () => { assert.deepEqual(citedNumbers("a [1] b [2, 3] [1]"), [1, 2, 3]) })
+test("citations", () => {
+  assert.deepEqual(citedNumbers("a [1] b [2, 3] [1]"), [1, 2, 3])
+  assert.equal(cleanCitationTags("See [3, grade_statistics] and [grade_statistics] and [grade_statistics, 2]."), "See [3] and  and [2].")
+  assert.deepEqual(citedNumbers("See [3, grade_statistics] and [grade_statistics]."), [3])
+})
 
 test("Berlin date key handles the midnight boundary", () => {
   // 23:30 UTC on Dec 4 is already Dec 5 in Berlin (UTC+1)
