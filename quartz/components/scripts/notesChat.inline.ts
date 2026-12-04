@@ -1817,6 +1817,26 @@ function setDocked(on: boolean, animate: boolean, onGlideStart?: () => void) {
  * class on <html> (SPA navigation only morphs <body>, so the class survives page changes).
  * Overlay (801–1099px): modal side panel. Sheet (≤ 800px): modal bottom sheet.
  */
+function syncSheetViewport() {
+  if (!root) return
+  const p = refs.panel
+  const vv = window.visualViewport
+  if (!isOpen || layoutMode() !== "sheet" || !vv) {
+    p.style.height = ""
+    p.style.bottom = ""
+    return
+  }
+  const kb = Math.max(0, Math.round(window.innerHeight - (vv.height + vv.offsetTop)))
+  if (kb > 40) {
+    p.style.height = `${Math.max(240, Math.round(vv.height - 8))}px`
+    p.style.bottom = `${kb}px`
+    if (stick) scrollToBottom(true)
+  } else {
+    p.style.height = ""
+    p.style.bottom = ""
+  }
+}
+
 function applyLayout(animateDock = false, onGlideStart?: () => void) {
   if (!root) return
   const mode = layoutMode()
@@ -1831,6 +1851,7 @@ function applyLayout(animateDock = false, onGlideStart?: () => void) {
     p.setAttribute("role", "dialog")
     p.setAttribute("aria-modal", "true")
   }
+  syncSheetViewport()
   setDocked(isOpen && mode === "dock", animateDock, onGlideStart)
 }
 
@@ -2037,6 +2058,8 @@ async function init() {
   }
   window.matchMedia(DOCK_MQ).addEventListener?.("change", onMode)
   window.matchMedia(MOBILE_MQ).addEventListener?.("change", onMode)
+  window.visualViewport?.addEventListener("resize", syncSheetViewport)
+  window.visualViewport?.addEventListener("scroll", syncSheetViewport)
   // Re-open the docked column after a reload within the session (overlay/sheet would cover the
   // page). The pre-paint script already applied the final layout + askflo-no-anim.
   if (ssGet("af:open") === "1" && layoutMode() === "dock") openPanel({ focus: false, animate: false })
