@@ -239,6 +239,8 @@ let isOpen = false
 let streaming = false
 let abortCtrl: AbortController | null = null
 let pendingSync = false
+let pendingPreserveAll = false
+let chatNavPending = false
 let pendingPrefill: string | null = null
 let booted = false
 let lastFocus: HTMLElement | null = null
@@ -1542,7 +1544,9 @@ async function run(
   if (!isLimited() && !status?.paused && isOpen) (refs.input as HTMLElement).focus({ preventScroll: true })
   if (pendingSync) {
     pendingSync = false
-    syncScopeFromLocation(isOpen)
+    const preserve = pendingPreserveAll
+    pendingPreserveAll = false
+    syncScopeFromLocation(preserve)
     renderAll()
   } else if (isLimited() && scope === scopeKey() && !refs.messages.querySelector(".nc-limit")) {
     // never two big promos at once: the limit card replaces the after-answer card
@@ -1940,13 +1944,16 @@ function onNav() {
   if (!root) return
   mount()
   applyLayout(false)
+  const preserveAll = chatNavPending
+  chatNavPending = false
   if (streaming) {
     pendingSync = true
+    pendingPreserveAll = preserveAll
     currentSlug = decodeURIComponent(location.pathname).replace(/^\/+|\/+$/g, "")
     return
   }
   const before = scopeKey()
-  syncScopeFromLocation(isOpen)
+  syncScopeFromLocation(preserveAll)
   if (before !== scopeKey()) renderAll()
   else renderHeader()
 }
@@ -2009,6 +2016,14 @@ async function init() {
   refs.launcher.classList.add("is-ready")
   document.addEventListener("keydown", onKey)
   document.addEventListener("askflo:open", onOpenRequest)
+  refs.messages.addEventListener("click", (e) => {
+    const a = (e.target as Element | null)?.closest("a[href]") as HTMLAnchorElement | null
+    if (!a || a.target === "_blank" || a.origin !== location.origin) return
+    if (scopeKey() === "all") {
+      chatNavPending = true
+      setTimeout(() => (chatNavPending = false), 3000)
+    }
+  })
   refs.scroll.addEventListener("scroll", () => {
     const sc = refs.scroll
     stick = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 60
