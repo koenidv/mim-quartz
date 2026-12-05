@@ -226,12 +226,20 @@ app.use(async (req, res, next) => {
 
   const isPublicAsset = 
     reqPath === '/index.css' ||
+    reqPath === '/robots.txt' ||
+    reqPath === '/llms.txt' ||
+    reqPath === '/sitemap.xml' ||
+    reqPath === '/index.xml' ||
     reqPath.startsWith('/static/') ||
     reqPath.endsWith('.js') ||
     reqPath.endsWith('.css') ||
     reqPath.endsWith('.png') ||
     reqPath.endsWith('.webp') ||
     reqPath.endsWith('.ico');
+
+  if (isSystemRoute) {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  }
 
   if (isSystemRoute || isPublicAsset) {
     // For public assets, we still need to check if the specific file is protected
@@ -284,6 +292,7 @@ app.use(async (req, res, next) => {
         }
       });
 
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
       (req.session as any).returnTo = req.originalUrl;
       return req.session.save((err) => {
         if (err) console.error('[Auth] Session save error in middleware:', err);
@@ -1060,11 +1069,11 @@ app.get('*', (req, res) => {
     if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) return res.sendFile(resolved);
   }
 
-  // Only fall back to index.html if the request is for a page (no extension or .html)
-  const ext = path.extname(decodedPath).toLowerCase();
-  if (ext === '' || ext === '.html') {
-    const indexFile = path.join(publicDir, 'index.html');
-    if (fs.existsSync(indexFile)) return res.sendFile(indexFile);
+  // Serve the Quartz 404 page with HTTP 404 status (avoid soft-404s for crawlers)
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  const notFoundFile = path.join(publicDir, '404.html');
+  if (fs.existsSync(notFoundFile)) {
+    return res.status(404).sendFile(notFoundFile);
   }
   
   res.status(404).send(renderPage('404 Not Found', '<div class="card"><h1>404 Not Found</h1><p>The requested file could not be found. It might still be building or was moved.</p></div>'));

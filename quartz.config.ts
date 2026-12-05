@@ -9,7 +9,7 @@ import * as Plugin from "./quartz/plugins"
 const config: QuartzConfig = {
   configuration: {
     pageTitle: "Flo's Notes",
-    pageTitleSuffix: "",
+    pageTitleSuffix: " | Flo's Notes",
     enableSPA: true,
     enablePopovers: true,
     analytics: {
@@ -117,6 +117,7 @@ const config: QuartzConfig = {
       Plugin.CustomOgImages(),
       Plugin.SecureCalloutsEmitter(),
       Plugin.ChatIndexEmitter(),
+      Plugin.RobotsAndLlms(),
     ],
   },
 }

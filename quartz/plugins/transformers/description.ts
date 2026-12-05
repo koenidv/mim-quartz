@@ -1,7 +1,29 @@
-import { Root as HTMLRoot } from "hast"
+import { Root as HTMLRoot, Element } from "hast"
 import { toString } from "hast-util-to-string"
 import { QuartzTransformerPlugin } from "../types"
 import { escapeHTML } from "../../util/escape"
+
+const SKIP_DESC_CLASSES = new Set(["law-disclaimer", "callout", "secure-callout-island"])
+
+function extractBodyTextForDescription(node: HTMLRoot | Element): string {
+  const parts: string[] = []
+  for (const child of node.children ?? []) {
+    if (child.type === "text") {
+      parts.push(child.value)
+    } else if (child.type === "element") {
+      if (child.tagName === "script" || child.tagName === "style") continue
+      const cls = child.properties?.className
+      const classList = Array.isArray(cls)
+        ? cls.map(String)
+        : typeof cls === "string"
+          ? cls.split(/\s+/)
+          : []
+      if (classList.some((c) => SKIP_DESC_CLASSES.has(c))) continue
+      parts.push(extractBodyTextForDescription(child))
+    }
+  }
+  return parts.join(" ")
+}
 
 export interface Options {
   descriptionLength: number
@@ -45,8 +67,12 @@ export const Description: QuartzTransformerPlugin<Partial<Options>> = (userOpts)
               return
             }
 
-            // otherwise, use the text content
-            const desc = text
+            // otherwise, use the body text content (skipping disclaimers, callouts, and scripts)
+            const cleanBody = escapeHTML(extractBodyTextForDescription(tree)).replace(/\s+/g, " ").trim()
+            const descText = opts.replaceExternalLinks
+              ? cleanBody.replace(urlRegex, "$<domain>" + "$<path>")
+              : cleanBody
+            const desc = descText || text
             const sentences = desc.replace(/\s+/g, " ").split(/\.\s/)
             let finalDesc = ""
             let sentenceIdx = 0

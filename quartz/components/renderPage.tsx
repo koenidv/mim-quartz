@@ -242,7 +242,7 @@ export function renderPage(
   const Body = BodyConstructor()
 
   const LeftComponent = (
-    <div class="left sidebar">
+    <div class="left sidebar" role="complementary" aria-label="Navigation">
       {left.map((BodyComponent) => (
         <BodyComponent {...componentData} />
       ))}
@@ -250,7 +250,7 @@ export function renderPage(
   )
 
   const RightComponent = (
-    <div class="right sidebar">
+    <div class="right sidebar" role="complementary" aria-label="Page tools">
       {right.map((BodyComponent) => (
         <BodyComponent {...componentData} />
       ))}
@@ -266,7 +266,7 @@ export function renderPage(
         <div id="quartz-root" class="page">
           <Body {...componentData}>
             {LeftComponent}
-            <div class="center">
+            <div class="center" role="main">
               <div class="page-header">
                 <Header {...componentData}>
                   {header.map((HeaderComponent) => (
