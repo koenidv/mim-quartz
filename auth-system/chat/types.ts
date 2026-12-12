@@ -248,4 +248,6 @@ export interface PreppedChatRequest {
   history?: ChatHistoryTurn[]
   /** Only with a token that carries `qid`; one of the question's option keys. */
   chosenAnswer?: string
+  /** Original option keys in the order Prepped displays them (labelled A, B, C…); a permutation of the non-empty keys. */
+  optionOrder?: string[]
 }

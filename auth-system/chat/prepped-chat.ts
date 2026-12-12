@@ -14,6 +14,7 @@ import { isGeminiConfigured } from "./gemini"
 import { getRemaining, getResetAt, isPreppedPaused, limitsConfig, preppedLimits } from "./limits"
 import {
   buildQuestionBlock,
+  isValidOptionOrder,
   buildSystemPrompt,
   buildUserTurn,
   berlinToday,
@@ -194,6 +195,14 @@ export function registerPreppedChatRoutes(app: express.Express, deps: Deps) {
         return bad("Invalid chosenAnswer.")
       if (chosen !== undefined && !claims.qid) return bad("chosenAnswer needs a question thread.")
 
+      const optionOrder = body.optionOrder
+      if (
+        optionOrder !== undefined &&
+        (!claims.qid || !Array.isArray(optionOrder) || optionOrder.length > 10)
+      ) {
+        return bad("Invalid optionOrder.")
+      }
+
       const mapping = mappedClasses().find((c) => c.classSlug === claims.cls)
       if (!mapping) return bad("No notes for this class", 404)
       if (!store.isReady() || !isGeminiConfigured()) {
@@ -218,7 +227,10 @@ export function registerPreppedChatRoutes(app: express.Express, deps: Deps) {
             message: "Couldn't load the question, please try again.",
           })
         }
-        if (chosen !== undefined && !(chosen in pq.options)) return bad("Invalid chosenAnswer.")
+        if (chosen !== undefined && !(chosen in pq.options && pq.options[chosen]?.trim()))
+          return bad("Invalid chosenAnswer.")
+        if (optionOrder !== undefined && !isValidOptionOrder(optionOrder, pq))
+          return bad("Invalid optionOrder.")
       }
 
       const images = pq ? await fetchQuestionImages(pq) : []
@@ -245,7 +257,7 @@ export function registerPreppedChatRoutes(app: express.Express, deps: Deps) {
           buildUserTurn(
             question,
             chunks,
-            pq ? buildQuestionBlock(pq, chosen, stripImages) : undefined,
+            pq ? buildQuestionBlock(pq, chosen, stripImages, optionOrder) : undefined,
           ),
         images,
         distinctId: sha256(claims.sub),

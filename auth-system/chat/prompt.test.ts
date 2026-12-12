@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { VerbatimGuard, sanitizeHistory, buildUserTurn, buildSystemPrompt, berlinToday, buildQuestionBlock, PREPPED_TOKEN } from "./prompt"
+import { VerbatimGuard, sanitizeHistory, buildUserTurn, buildSystemPrompt, berlinToday, buildQuestionBlock, isValidOptionOrder, PREPPED_TOKEN } from "./prompt"
 import { buildExplainSearchQuery, markdownImageUrls, stripImages } from "./question-context"
 import { capContext, tokenize } from "./retrieval"
 import type { ChatChunk, PreppedQuestion } from "./types"
@@ -149,9 +149,9 @@ test("notes prompt is unchanged by the prepped surface option default", () => {
 
 test("question block: options, key, chosen answer, truncated case, image placeholders", () => {
   const b = buildQuestionBlock(pq, "a", stripImages)
-  assert.match(b, /\(a\) Option A text/)
-  assert.match(b, /Correct answer: \(b\)/)
-  assert.match(b, /User's chosen answer: \(a\)/)
+  assert.match(b, /\(A\) Option A text/)
+  assert.match(b, /Correct answer: \(B\)/)
+  assert.match(b, /User's chosen answer: \(A\)/)
   assert.match(b, /Official explanation: Because discounting/)
   assert.match(b, /\[image: chart\]/)
   assert.ok(!b.includes("supabase.co"))
@@ -172,4 +172,25 @@ test("explain search query: stem, correct + chosen option, case start, user text
 
 test("markdown image extraction", () => {
   assert.deepEqual(markdownImageUrls(pq), ["https://x.supabase.co/storage/v1/object/public/a.png"])
+})
+
+test("question block relabels options by the user's display order", () => {
+  // Prepped shows c, a, b as A, B, C.
+  const b = buildQuestionBlock(pq, "a", stripImages, ["c", "a", "b"])
+  assert.ok(b.indexOf("(A) Option C text") < b.indexOf("(B) Option A text"))
+  assert.ok(b.indexOf("(B) Option A text") < b.indexOf("(C) Option B text"))
+  assert.match(b, /Correct answer: \(C\)/)
+  assert.match(b, /User's chosen answer: \(B\)/)
+  assert.ok(!/\([abc]\)/.test(b), "no original lowercase keys leak")
+  assert.match(buildQuestionBlock(pq, undefined, stripImages, ["c", "a", "b"]), /not answered/)
+  assert.match(buildSystemPrompt("S", { surface: "prepped", hasQuestion: true, today: "2026-01-01" }), /only by these labels/)
+})
+
+test("isValidOptionOrder accepts permutations of non-empty keys only", () => {
+  const q = { ...pq, options: { a: "x", b: "y", c: "z", d: "  " } }
+  assert.ok(isValidOptionOrder(["c", "a", "b"], q))
+  for (const bad of [["a", "b"], ["a", "a", "b"], ["a", "b", "c", "d"], ["a", "b", "x"], "abc", [1, 2, 3], undefined])
+    assert.ok(!isValidOptionOrder(bad, q), JSON.stringify(bad))
+  // empty options are skipped in the block
+  assert.ok(!buildQuestionBlock(q, "a", stripImages).includes("(D)"))
 })

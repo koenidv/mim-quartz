@@ -86,7 +86,7 @@ function buildPreppedSystemPrompt(scopeTitle: string, today: string, hasQuestion
     "Rules:",
     `- Today is ${today}. The notes were written in past semesters and are not updated, so dates in them may be outdated; never present a date from the excerpts that is before today as current or upcoming.`,
     hasQuestion
-      ? "- The user is looking at one exam question, given in <exam_question>. Its answer key and official explanation are authoritative. Explain why the correct option is right. If the user chose a different option, explain specifically why that option is wrong: which concept it confuses or which step it gets wrong. If they chose the correct option, confirm why it is right and what the tempting wrong options get wrong. For calculations, walk through the computation step by step, consistent with the official explanation. Use the excerpts in <excerpts> to back the concepts and cite them inline as [1], [2] …; the question block itself needs no citation. Only if the excerpts clearly contradict the answer key, say so briefly and suggest using the Report question button. For follow-up questions in the same conversation, keep talking about this question."
+      ? "- The user is looking at one exam question, given in <exam_question>. Its answer key and official explanation are authoritative. Explain why the correct option is right. If the user chose a different option, explain specifically why that option is wrong: which concept it confuses or which step it gets wrong. If they chose the correct option, confirm why it is right and what the tempting wrong options get wrong. For calculations, walk through the computation step by step, consistent with the official explanation. Use the excerpts in <excerpts> to back the concepts and cite them inline as [1], [2] …; the question block itself needs no citation. Options are labelled A, B, C… exactly as the user sees them: refer to options only by these labels (never by any other letters or numbers), and mention the option's content when that helps. If the official explanation uses different letters, translate them to these labels. Only if the excerpts clearly contradict the answer key, say so briefly and suggest using the Report question button. For follow-up questions in the same conversation, keep talking about this question."
       : "- Answer ONLY from the excerpts inside <excerpts>. If they don't contain the answer, say briefly that it isn't covered in the notes and suggest what to look up. Never invent facts, numbers, cases or exam content.",
     hasQuestion
       ? "- If the excerpts don't cover a concept, rely on the official explanation and say the notes don't go further; never invent facts, numbers or exam content."
@@ -101,21 +101,36 @@ function buildPreppedSystemPrompt(scopeTitle: string, today: string, hasQuestion
     .join("\n")
 }
 
+export function nonEmptyOptionKeys(q: PreppedQuestion): string[] {
+  return Object.keys(q.options).filter((k) => q.options[k]?.trim())
+}
+
+/** `optionOrder` must be a permutation of the question's non-empty option keys. */
+export function isValidOptionOrder(order: unknown, q: PreppedQuestion): order is string[] {
+  if (!Array.isArray(order) || order.some((k) => typeof k !== "string")) return false
+  const keys = nonEmptyOptionKeys(q)
+  return order.length === keys.length && new Set(order).size === keys.length && order.every((k) => keys.includes(k))
+}
+
 /** <exam_question> block for the prepped surface. Images are replaced by placeholders (they're attached separately). */
 export function buildQuestionBlock(
   q: PreppedQuestion,
   chosen: string | undefined,
   strip: (t: string) => string = (t) => t,
+  optionOrder?: string[],
 ): string {
+  // Options are labelled A, B, C… in the order the user saw them (original key order if unknown).
+  const keys = optionOrder ?? nonEmptyOptionKeys(q)
+  const label = (k: string) => String.fromCharCode(65 + keys.indexOf(k))
   const lines: string[] = []
   if (q.model) {
     lines.push(`Case${q.model.title ? ` (${strip(q.model.title)})` : ""}:\n${strip(q.model.content).slice(0, 2000)}`)
   }
   lines.push(`Question: ${strip(q.question)}`)
   lines.push("Options:")
-  for (const [k, v] of Object.entries(q.options)) lines.push(`(${k}) ${strip(v)}`)
-  lines.push(`Correct answer: (${q.correctAnswer})`)
-  lines.push(`User's chosen answer: ${chosen && q.options[chosen] ? `(${chosen})` : "not answered"}`)
+  for (const k of keys) lines.push(`(${label(k)}) ${strip(q.options[k])}`)
+  lines.push(`Correct answer: (${label(q.correctAnswer)})`)
+  lines.push(`User's chosen answer: ${chosen && keys.includes(chosen) ? `(${label(chosen)})` : "not answered"}`)
   lines.push(`Official explanation: ${q.explanation ? strip(q.explanation) : "(none)"}`)
   return `<exam_question>\n${lines.join("\n")}\n</exam_question>`
 }
