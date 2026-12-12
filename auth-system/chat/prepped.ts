@@ -144,5 +144,11 @@ export function getPreppedClassModules(): { classSlug: string; moduleSlug: strin
     if (!classSlug) continue
     out.push({ classSlug, moduleSlug, title: toModule(entry as any).className || moduleSlug })
   }
+  // Auto-link: any Prepped class whose notes_url points at a notes module (the JSON wins on conflicts).
+  const mapped = new Set(out.map((c) => c.classSlug))
+  for (const info of getLiveCatalog()?.values() ?? []) {
+    if (!info.notesModule || mapped.has(info.classSlug)) continue
+    out.push({ classSlug: info.classSlug, moduleSlug: info.notesModule, title: info.className })
+  }
   return out
 }

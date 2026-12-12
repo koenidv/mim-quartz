@@ -10,6 +10,21 @@ export interface PreppedClassInfo {
   examDate: string | null
   examCount: number
   freeCount: number
+  /** Notes module slug from the class's notes_url (first path segment), if it points at the notes site. */
+  notesModule: string | null
+}
+
+/** "https://management.koeni.dev/Entrepreneurship/?utm…" → "Entrepreneurship" (notes hosts only). */
+export function notesModuleFromUrl(url: unknown): string | null {
+  if (typeof url !== "string" || !url) return null
+  try {
+    const u = new URL(url)
+    if (!/(^|\.)koeni\.dev$/.test(u.hostname) || u.hostname === "exams.koeni.dev") return null
+    const first = u.pathname.split("/").filter(Boolean)[0]
+    return first ? decodeURIComponent(first) : null
+  } catch {
+    return null
+  }
 }
 
 async function get(endpoint: string, key: string, signal?: AbortSignal): Promise<any[]> {
@@ -47,6 +62,7 @@ export async function fetchPreppedCatalog(key: string, signal?: AbortSignal): Pr
       examDate: typeof cls.exam_date === "string" ? cls.exam_date : null,
       examCount: c.n,
       freeCount: c.free,
+      notesModule: notesModuleFromUrl(cls.notes_url),
     })
   }
   return out
