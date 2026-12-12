@@ -31,6 +31,15 @@ import {
 } from "./question-context"
 import { safe } from "./http"
 import { sendError, type createAnswerer } from "./answer"
+import {
+  feedbackAllowed,
+  getChatStats,
+  recordRejection,
+  upsertFeedback,
+  validateFeedback,
+  type StatsRange,
+  type StatsSource,
+} from "./stats"
 
 interface Deps {
   pool: pg.Pool
@@ -168,22 +177,28 @@ export function registerPreppedChatRoutes(app: express.Express, deps: Deps) {
     json,
     jsonErrors,
     safe(async (req, res) => {
-      const bad = (message: string, status = 400) =>
-        sendError(res, status, { error: "bad_request", message } as ChatErrorResponse)
+      const bad = (message: string, status = 400, tier = "unknown") => {
+        recordRejection(pool, "prepped", status === 404 ? "not_found" : "bad_request", tier)
+        return sendError(res, status, { error: "bad_request", message } as ChatErrorResponse)
+      }
       if (!preppedLimits.enabled || (await isPreppedPaused(pool).catch(() => true))) {
+        recordRejection(pool, "prepped", "paused", "unknown")
         return sendError(res, 503, {
           error: "paused",
           message: "The chat isn't available right now.",
         })
       }
       const claims = authenticate(req, res)
-      if (!claims) return
+      if (!claims) {
+        recordRejection(pool, "prepped", "invalid_token", "unknown")
+        return
+      }
 
       // ---- Validate input BEFORE touching any limit or the API ----
       const body = (req.body ?? {}) as Partial<PreppedChatRequest>
       const question = typeof body.question === "string" ? body.question.trim() : ""
       if (!question || question.length > limitsConfig.maxQuestionChars) {
-        return bad(`Questions must be 1–${limitsConfig.maxQuestionChars} characters.`)
+        return bad(`Questions must be 1–${limitsConfig.maxQuestionChars} characters.`, 400, claims.tier)
       }
       const history = sanitizeHistory(
         body.history,
@@ -192,19 +207,20 @@ export function registerPreppedChatRoutes(app: express.Express, deps: Deps) {
       )
       const chosen = body.chosenAnswer
       if (chosen !== undefined && (typeof chosen !== "string" || !/^[a-f]$/.test(chosen)))
-        return bad("Invalid chosenAnswer.")
-      if (chosen !== undefined && !claims.qid) return bad("chosenAnswer needs a question thread.")
+        return bad("Invalid chosenAnswer.", 400, claims.tier)
+      if (chosen !== undefined && !claims.qid)
+        return bad("chosenAnswer needs a question thread.", 400, claims.tier)
 
       const optionOrder = body.optionOrder
       if (
         optionOrder !== undefined &&
         (!claims.qid || !Array.isArray(optionOrder) || optionOrder.length > 10)
       ) {
-        return bad("Invalid optionOrder.")
+        return bad("Invalid optionOrder.", 400, claims.tier)
       }
 
       const mapping = mappedClasses().find((c) => c.classSlug === claims.cls)
-      if (!mapping) return bad("No notes for this class", 404)
+      if (!mapping) return bad("No notes for this class", 404, claims.tier)
       if (!store.isReady() || !isGeminiConfigured()) {
         return sendError(res, 503, {
           error: "paused",
@@ -240,9 +256,16 @@ export function registerPreppedChatRoutes(app: express.Express, deps: Deps) {
 
       await answerQuestion(res, {
         source: "prepped",
+        mode: pq ? "explain" : "chat",
+        tier: claims.tier,
         principal: `prepped:${claims.sub}`,
         dailyLimit: limit,
         exempt: false,
+        classSlug: claims.cls,
+        module: mapping.moduleSlug,
+        questionId: claims.qid ?? null,
+        turn: Math.floor(history.length / 2),
+        chosenCorrect: pq && chosen ? chosen === pq.correctAnswer : null,
         searchQuery: pq ? buildExplainSearchQuery(pq, chosen, question) : question,
         scope: mapping.moduleSlug,
         searchLimit: pq ? 6 : 8,
@@ -268,6 +291,51 @@ export function registerPreppedChatRoutes(app: express.Express, deps: Deps) {
           images: images.length,
         },
       })
+    }),
+  )
+
+  app.post(
+    "/api/prepped/feedback",
+    requireJson,
+    json,
+    jsonErrors,
+    safe(async (req, res) => {
+      const claims = authenticate(req, res)
+      if (!claims) return
+      const principal = `prepped:${claims.sub}`
+      if (!feedbackAllowed(principal)) {
+        return sendError(res, 429, {
+          error: "rate_limit",
+          message: "Too many feedback submissions, please try again later.",
+        })
+      }
+      const v = validateFeedback(req.body)
+      if (!v.ok) {
+        return sendError(res, 400, { error: "bad_request", message: v.message })
+      }
+      const saved = await upsertFeedback(pool, principal, v.value)
+      if (!saved) {
+        return sendError(res, 404, { error: "bad_request", message: "Answer not found." })
+      }
+      res.json({ ok: true })
+    }),
+  )
+
+  app.get(
+    "/api/prepped/admin/stats",
+    safe(async (req, res) => {
+      const secret = getPartnerSecret()
+      const token = bearer(req)
+      if (!secret || !token) return res.sendStatus(401)
+      const a = Buffer.from(token)
+      const b = Buffer.from(secret)
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return res.sendStatus(401)
+
+      const range = (typeof req.query.range === "string" ? req.query.range : "month") as StatsRange
+      const source = (typeof req.query.source === "string" ? req.query.source : "all") as StatsSource
+      const data = await getChatStats(pool, { range, source })
+      res.setHeader("Cache-Control", "private, no-store")
+      res.json(data)
     }),
   )
 }

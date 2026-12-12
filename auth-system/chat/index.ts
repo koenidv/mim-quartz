@@ -154,9 +154,13 @@ export function registerChatRoutes(app: express.Express, deps: Deps) {
     const moduleScope = scope !== "all" ? scope : null
     await answerQuestion(res, {
       source: "notes",
+      mode: "chat",
+      tier: isAdmin ? "admin" : "approved",
       principal: user.email,
       dailyLimit: limitsConfig.userDaily,
       exempt: isAdmin,
+      module: moduleScope,
+      turn: Math.floor(history.length / 2),
       searchQuery: question,
       scope,
       currentSlug,

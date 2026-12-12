@@ -25,6 +25,14 @@ import {
   type ChatSourceName,
 } from "./limits"
 import { VerbatimGuard } from "./prompt"
+import {
+  buildMetrics,
+  classifyOutcome,
+  recordChatEvent,
+  recordRejection,
+  type ChatEventInput,
+  type ChatMode,
+} from "./stats"
 
 export function sendError(
   res: express.Response,
@@ -38,11 +46,18 @@ export function sendError(
 
 export interface AnswerJob {
   source: ChatSourceName
+  mode: ChatMode
+  tier: string
   /** chat_usage key: email (notes) or `prepped:<sub>` */
   principal: string
   dailyLimit: number
   /** Exempt from the daily cap (notes admins). */
   exempt: boolean
+  classSlug?: string | null
+  module?: string | null
+  questionId?: string | null
+  turn: number
+  chosenCorrect?: boolean | null
   /** Text used for the query embedding + keyword search. */
   searchQuery: string
   scope: string
@@ -71,6 +86,7 @@ export function createAnswerer(deps: { pool: pg.Pool; store: ChatStore; phClient
     })
     if (!grant) return sendError(res, 500, { error: "upstream", message: "Please try again." })
     if (!grant.ok) {
+      recordRejection(pool, job.source, grant.code, job.tier)
       const resetAt =
         grant.code === "daily_limit" ? await getResetAt(pool).catch(() => undefined) : undefined
       return sendError(
@@ -84,10 +100,18 @@ export function createAnswerer(deps: { pool: pg.Pool; store: ChatStore; phClient
     // ---- Stream ----
     const started = Date.now()
     const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), limitsConfig.upstreamTimeoutMs)
+    let timedOut = false
+    let clientGone = false
+    const timeout = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, limitsConfig.upstreamTimeoutMs)
     // Client went away → stop paying for tokens nobody reads.
     res.on("close", () => {
-      if (!res.writableEnded) controller.abort()
+      if (!res.writableEnded) {
+        clientGone = true
+        controller.abort()
+      }
     })
 
     res.status(200)
@@ -106,6 +130,32 @@ export function createAnswerer(deps: { pool: pg.Pool; store: ChatStore; phClient
     let truncated = false
     let generateSent = false
     let promptChars = 0
+    let firstTokenAt: number | null = null
+    let nSources = 0
+    let failed = false
+    let errorCode: string | null = null
+    let eventRecorded = false
+
+    const makeEventInput = (): ChatEventInput => ({
+      source: job.source,
+      mode: job.mode,
+      tier: job.tier,
+      principal: job.principal,
+      classSlug: job.classSlug ?? null,
+      module: job.module ?? null,
+      questionId: job.questionId ?? null,
+      turn: job.turn,
+      outcome: classifyOutcome({ truncated, failed, timedOut, clientGone, nSources }),
+      errorCode,
+      latencyMs: Date.now() - started,
+      ttftMs: firstTokenAt !== null ? firstTokenAt - started : null,
+      inputTokens,
+      outputTokens,
+      nSources,
+      nImages: job.images?.length ?? 0,
+      chosenCorrect: job.chosenCorrect ?? null,
+    })
+
     try {
       // One query embedding (cheap); fall back to keyword-only on failure.
       let qVec: number[] | null = null
@@ -122,6 +172,7 @@ export function createAnswerer(deps: { pool: pg.Pool; store: ChatStore; phClient
         limit: job.searchLimit,
       })
       const chunks = capContext(hits)
+      nSources = chunks.length
       const sources: ChatSource[] = chunks.map((c, i) => ({
         n: i + 1,
         slug: c.slug,
@@ -157,6 +208,7 @@ export function createAnswerer(deps: { pool: pg.Pool; store: ChatStore; phClient
           outputTokens += u.outputTokens
         },
       )) {
+        if (firstTokenAt === null && delta.length > 0) firstTokenAt = Date.now()
         produced += delta
         if (guardV.push(delta)) {
           truncated = true
@@ -166,14 +218,30 @@ export function createAnswerer(deps: { pool: pg.Pool; store: ChatStore; phClient
         send({ type: "delta", text: delta })
       }
       if (truncated) send({ type: "delta", text: "\n\n…" })
-      send({ type: "done", remaining: grant.remaining, truncated })
+      if (generateSent && !usageSeen) {
+        inputTokens += Math.ceil(promptChars / 4)
+        outputTokens += Math.ceil(produced.length / 4)
+      }
+      const ev = makeEventInput()
+      const answerId = await recordChatEvent(pool, ev)
+      eventRecorded = true
+      send({
+        type: "done",
+        remaining: grant.remaining,
+        truncated,
+        ...(answerId ? { answerId } : {}),
+        metrics: buildMetrics(ev),
+      })
     } catch (err) {
+      failed = true
       const aborted = controller.signal.aborted
       if (err instanceof GeminiError) {
+        errorCode = `gemini_${err.status}`
         console.error(`[Chat] Gemini error ${err.status}: ${err.message}`)
         notifyUpstreamProblem(err.status)
-      } else if (!aborted) {
-        console.error("[Chat] stream failed:", (err as Error).message)
+      } else {
+        errorCode = timedOut ? "timeout" : clientGone ? "aborted" : "upstream"
+        if (!aborted) console.error("[Chat] stream failed:", (err as Error).message)
       }
       // Refund ONLY when Gemini rejected the request (non-2xx → not billed) before any output.
       // Client aborts / timeouts are never refunded (they could be used to dodge the caps).
@@ -193,10 +261,11 @@ export function createAnswerer(deps: { pool: pg.Pool; store: ChatStore; phClient
       clearTimeout(timeout)
       grant.release()
       // If the stream was cut before usage metadata arrived, estimate so the budget stays honest.
-      if (generateSent && !usageSeen) {
+      if (generateSent && !usageSeen && !eventRecorded) {
         inputTokens += Math.ceil(promptChars / 4)
         outputTokens += Math.ceil(produced.length / 4)
       }
+      if (!eventRecorded) await recordChatEvent(pool, makeEventInput())
       if (inputTokens || outputTokens)
         await recordUsage(pool, inputTokens, outputTokens, job.source).catch(() => {})
       if (!res.writableEnded) res.end()

@@ -113,6 +113,61 @@ const initDb = async () => {
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
       );
     `);
+    // --- Ask Flo statistics (additive, idempotent; metadata only, never question/answer text) ---
+    // One row per answered question, both sources. `principal` is the first 16 hex chars of sha256 (no raw ids).
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS chat_events (
+        id BIGSERIAL PRIMARY KEY,
+        created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+        day DATE NOT NULL DEFAULT ((now() AT TIME ZONE 'Europe/Berlin')::date),
+        source TEXT NOT NULL,
+        mode TEXT NOT NULL DEFAULT 'chat',
+        tier TEXT NOT NULL,
+        principal TEXT NOT NULL,
+        class_slug TEXT,
+        module TEXT,
+        question_id UUID,
+        turn INTEGER NOT NULL DEFAULT 0,
+        outcome TEXT NOT NULL,
+        error_code TEXT,
+        latency_ms INTEGER NOT NULL DEFAULT 0,
+        ttft_ms INTEGER,
+        input_tokens INTEGER NOT NULL DEFAULT 0,
+        output_tokens INTEGER NOT NULL DEFAULT 0,
+        cost_usd NUMERIC(10,6) NOT NULL DEFAULT 0,
+        n_sources INTEGER NOT NULL DEFAULT 0,
+        n_images INTEGER NOT NULL DEFAULT 0,
+        chosen_correct BOOLEAN
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS chat_events_day_source_idx ON chat_events (day, source);`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS chat_events_question_idx ON chat_events (question_id);`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS chat_events_class_day_idx ON chat_events (class_slug, day);`);
+    // Per-answer thumbs from Prepped users (the only free text stored is the optional comment).
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS chat_answer_feedback (
+        answer_id BIGINT PRIMARY KEY REFERENCES chat_events(id) ON DELETE CASCADE,
+        created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+        updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+        rating TEXT NOT NULL CHECK (rating IN ('up', 'down')),
+        reasons TEXT[] NOT NULL DEFAULT '{}',
+        comment TEXT
+      );
+    `);
+    // Rejected requests (limits, invalid token, bad request) are counters, not events.
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS chat_rejections (
+        day DATE NOT NULL,
+        source TEXT NOT NULL,
+        code TEXT NOT NULL,
+        tier TEXT NOT NULL,
+        count INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (day, source, code, tier)
+      );
+    `);
+    // Retention: 400 days (answer feedback goes with its event via ON DELETE CASCADE).
+    await pool.query(`DELETE FROM chat_events WHERE created_at < now() - interval '400 days';`);
+    await pool.query(`DELETE FROM chat_rejections WHERE day < ((now() AT TIME ZONE 'Europe/Berlin')::date - 400);`);
     // Cached Prepped status so the promo endpoint is hit at most once per user per day.
     await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS prepped_pass BOOLEAN;`);
     await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS prepped_promo_code TEXT;`);

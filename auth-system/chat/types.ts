@@ -177,6 +177,16 @@ export type ChatErrorCode =
   | "upstream"
   | "invalid_token"
 
+export interface ChatAnswerMetrics {
+  latencyMs: number
+  ttftMs: number | null
+  inputTokens: number
+  outputTokens: number
+  nSources: number
+  nImages: number
+  turn: number
+}
+
 /**
  * Server-sent events on POST /api/chat. Each SSE message is `data: <json>\n\n`.
  * Order: sources → delta* → done   (or error at any point, which ends the stream)
@@ -184,8 +194,8 @@ export type ChatErrorCode =
 export type ChatStreamEvent =
   | { type: "sources"; items: ChatSource[] }
   | { type: "delta"; text: string }
-  | { type: "done"; remaining: number; truncated: boolean }
-  | { type: "error"; code: ChatErrorCode; message: string; remaining?: number; resetAt?: string }
+  | { type: "done"; remaining: number; truncated: boolean; answerId?: string; metrics?: ChatAnswerMetrics }
+  | { type: "error"; code: ChatErrorCode; message: string; remaining?: number; resetAt?: string; answerId?: string }
 
 /**
  * Non-2xx JSON error body for pre-stream rejections (401/403/400/429/503).
