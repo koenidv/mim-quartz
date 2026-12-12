@@ -8,26 +8,16 @@ import type { PostHog } from "posthog-node"
 import crypto from "crypto"
 import type {
   ChatCtaEvent,
-  ChatErrorResponse,
   ChatFeedbackRequest,
   ChatRequest,
-  ChatSource,
   ChatStatusResponse,
-  ChatStreamEvent,
 } from "./types"
-import { ChatStore, capContext } from "./retrieval"
-import { GeminiError, embedBatch, isGeminiConfigured, streamGenerate } from "./gemini"
-import {
-  acquire,
-  getRemaining,
-  getResetAt,
-  isPaused,
-  limitsConfig,
-  notifyUpstreamProblem,
-  recordUsage,
-  refund,
-} from "./limits"
-import { berlinToday, buildSystemPrompt, buildUserTurn, sanitizeHistory, VerbatimGuard } from "./prompt"
+import { ChatStore } from "./retrieval"
+import { isGeminiConfigured } from "./gemini"
+import { getRemaining, getResetAt, isPaused, limitsConfig } from "./limits"
+import { berlinToday, buildSystemPrompt, buildUserTurn, sanitizeHistory } from "./prompt"
+import { createAnswerer, sendError } from "./answer"
+import { registerPreppedChatRoutes } from "./prepped-chat"
 import { getPreppedInfo, getPreppedModulesSummary, hasPreppedModule, preppedExamDate } from "./prepped"
 import { safe, isSameOrigin } from "./http"
 import { warmLiveCatalog } from "./prepped-catalog"
@@ -44,11 +34,6 @@ interface Deps {
 
 function userId(email: string) {
   return crypto.createHash("sha256").update(email.toLowerCase().trim()).digest("hex")
-}
-
-function sendError(res: express.Response, status: number, body: ChatErrorResponse, retryAfterSec?: number) {
-  if (retryAfterSec) res.setHeader("Retry-After", String(retryAfterSec))
-  res.status(status).json(body)
 }
 
 /** Approved/admin session required. */
@@ -83,6 +68,8 @@ export function registerChatRoutes(app: express.Express, deps: Deps) {
   const allowedOrigin = new URL(deps.baseUrl).origin
   const json = express.json({ limit: "16kb" })
   const guard = [requireApproved, requireSameOriginJson(allowedOrigin), json]
+  const answerQuestion = createAnswerer({ pool, store, phClient })
+  registerPreppedChatRoutes(app, { pool, store, answerQuestion })
 
   // Warm the index (+ embeddings) at startup.
   store.refresh()
@@ -113,7 +100,7 @@ export function registerChatRoutes(app: express.Express, deps: Deps) {
     try {
       const [paused, remaining, resetAt, prepped, fb] = await Promise.all([
         isPaused(pool),
-        getRemaining(pool, user.email, isAdmin),
+        getRemaining(pool, user.email, limitsConfig.userDaily, isAdmin),
         getResetAt(pool),
         getPreppedInfo(pool, user.email),
         pool.query(
@@ -162,137 +149,31 @@ export function registerChatRoutes(app: express.Express, deps: Deps) {
       return sendError(res, 503, { error: "paused", message: "The chat isn't available right now." })
     }
 
-    // ---- Limits (all before any Gemini call) ----
-    const grant = await acquire(pool, user.email, isAdmin).catch((err) => {
-      console.error("[Chat] acquire failed:", (err as Error).message)
-      return null
+    const scopeTitle =
+      scope === "all" ? "all notes" : store.getModules().find((m) => m.slug === scope)?.title ?? scope
+    const moduleScope = scope !== "all" ? scope : null
+    await answerQuestion(res, {
+      source: "notes",
+      principal: user.email,
+      dailyLimit: limitsConfig.userDaily,
+      exempt: isAdmin,
+      searchQuery: question,
+      scope,
+      currentSlug,
+      searchLimit: 8,
+      history,
+      buildSystem: () =>
+        buildSystemPrompt(scopeTitle, {
+          preppedMapped: Boolean(moduleScope && hasPreppedModule(moduleScope)),
+          preppedModules: moduleScope ? undefined : getPreppedModulesSummary(),
+          today: berlinToday(),
+          examDate: moduleScope ? preppedExamDate(moduleScope) : null,
+          gradeStats: gradeContext(loadGradeStats(), moduleScope),
+        }),
+      buildUserText: (chunks) => buildUserTurn(question, chunks),
+      distinctId: userId(user.email),
+      phProps: { tier: isAdmin ? "admin" : "approved" },
     })
-    if (!grant) return sendError(res, 500, { error: "upstream", message: "Please try again." })
-    if (!grant.ok) {
-      const resetAt = grant.code === "daily_limit" ? await getResetAt(pool).catch(() => undefined) : undefined
-      return sendError(
-        res,
-        grant.status,
-        { error: grant.code, message: grant.message, remaining: grant.remaining, resetAt },
-        grant.retryAfterSec,
-      )
-    }
-
-    // ---- Stream ----
-    const started = Date.now()
-    const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), limitsConfig.upstreamTimeoutMs)
-    // Client went away → stop paying for tokens nobody reads.
-    res.on("close", () => {
-      if (!res.writableEnded) controller.abort()
-    })
-
-    res.status(200)
-    res.setHeader("Content-Type", "text/event-stream; charset=utf-8")
-    res.setHeader("Cache-Control", "no-cache, no-transform")
-    res.setHeader("X-Accel-Buffering", "no")
-    res.flushHeaders()
-    const send = (ev: ChatStreamEvent) => {
-      if (!res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`)
-    }
-
-    let inputTokens = 0
-    let outputTokens = 0
-    let usageSeen = false
-    let produced = ""
-    let truncated = false
-    let generateSent = false
-    let promptChars = 0
-    try {
-      // One query embedding (cheap); fall back to keyword-only on failure.
-      let qVec: number[] | null = null
-      try {
-        ;[qVec] = await embedBatch([question], "RETRIEVAL_QUERY", controller.signal)
-        inputTokens += Math.ceil(question.length / 4)
-      } catch (err) {
-        if (err instanceof GeminiError) notifyUpstreamProblem(err.status)
-        if (controller.signal.aborted) throw err
-      }
-      const hits = store.hybridSearch(question, qVec, { module: scope, currentSlug, limit: 8 })
-      const chunks = capContext(hits)
-      const sources: ChatSource[] = chunks.map((c, i) => ({
-        n: i + 1,
-        slug: c.slug,
-        title: c.title,
-        heading: c.heading,
-        anchor: c.anchor,
-      }))
-      send({ type: "sources", items: sources })
-
-      const scopeTitle =
-        scope === "all" ? "all notes" : store.getModules().find((m) => m.slug === scope)?.title ?? scope
-      const moduleScope = scope !== "all" ? scope : null
-      const system = buildSystemPrompt(scopeTitle, {
-        preppedMapped: Boolean(moduleScope && hasPreppedModule(moduleScope)),
-        preppedModules: moduleScope ? undefined : getPreppedModulesSummary(),
-        today: berlinToday(),
-        examDate: moduleScope ? preppedExamDate(moduleScope) : null,
-        gradeStats: gradeContext(loadGradeStats(), moduleScope),
-      })
-      const contents = [...history, { role: "user" as const, text: buildUserTurn(question, chunks) }]
-      const guardV = new VerbatimGuard(chunks)
-
-      promptChars = system.length + contents.reduce((n, c) => n + c.text.length, 0)
-      generateSent = true
-      for await (const delta of streamGenerate(
-        { system, contents, maxOutputTokens: limitsConfig.maxOutputTokens, signal: controller.signal },
-        (u) => {
-          usageSeen = true
-          inputTokens += u.inputTokens
-          outputTokens += u.outputTokens
-        },
-      )) {
-        produced += delta
-        if (guardV.push(delta)) {
-          truncated = true
-          controller.abort()
-          break
-        }
-        send({ type: "delta", text: delta })
-      }
-      if (truncated) send({ type: "delta", text: "\n\n…" })
-      send({ type: "done", remaining: grant.remaining, truncated })
-    } catch (err) {
-      const aborted = controller.signal.aborted
-      if (err instanceof GeminiError) {
-        console.error(`[Chat] Gemini error ${err.status}: ${err.message}`)
-        notifyUpstreamProblem(err.status)
-      } else if (!aborted) {
-        console.error("[Chat] stream failed:", (err as Error).message)
-      }
-      // Refund ONLY when Gemini rejected the request (non-2xx → not billed) before any output.
-      // Client aborts / timeouts are never refunded (they could be used to dodge the caps).
-      const refunded = err instanceof GeminiError && !produced
-      if (refunded) await refund(pool, user.email).catch(() => {})
-      if (!truncated) {
-        send({
-          type: "error",
-          code: "upstream",
-          message: aborted ? "The answer took too long." : "Something went wrong, please try again.",
-          remaining: refunded ? grant.remaining + 1 : grant.remaining,
-        })
-      }
-    } finally {
-      clearTimeout(timeout)
-      grant.release()
-      // If the stream was cut before usage metadata arrived, estimate so the budget stays honest.
-      if (generateSent && !usageSeen) {
-        inputTokens += Math.ceil(promptChars / 4)
-        outputTokens += Math.ceil(produced.length / 4)
-      }
-      if (inputTokens || outputTokens) await recordUsage(pool, inputTokens, outputTokens).catch(() => {})
-      if (!res.writableEnded) res.end()
-      phClient.capture({
-        distinctId: userId(user.email),
-        event: "chat_question",
-        properties: { scope, remaining: grant.remaining, latencyMs: Date.now() - started, truncated },
-      })
-    }
   })
 
   // -------------------------------------------------------------------------

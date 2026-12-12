@@ -2,7 +2,7 @@
  * Read-only access to the Prepped API (class names, exam dates, mock-exam counts).
  * Used by the server (with a READ-ONLY key, cached) and by sync-prepped.ts.
  */
-const API = process.env.PREPPED_API_BASE || "https://wfpcnohqzhpewhctratd.supabase.co/functions/v1"
+export const PREPPED_API = process.env.PREPPED_API_BASE || "https://wfpcnohqzhpewhctratd.supabase.co/functions/v1"
 
 export interface PreppedClassInfo {
   classSlug: string
@@ -13,7 +13,7 @@ export interface PreppedClassInfo {
 }
 
 async function get(endpoint: string, key: string, signal?: AbortSignal): Promise<any[]> {
-  const res = await fetch(`${API}/${endpoint}`, { headers: { "x-api-key": key }, signal })
+  const res = await fetch(`${PREPPED_API}/${endpoint}`, { headers: { "x-api-key": key }, signal })
   if (!res.ok) throw new Error(`${endpoint}: HTTP ${res.status}`)
   const data = await res.json()
   if (!Array.isArray(data)) throw new Error(`${endpoint}: unexpected response`)

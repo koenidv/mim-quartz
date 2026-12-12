@@ -1,8 +1,9 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { VerbatimGuard, sanitizeHistory, buildUserTurn, buildSystemPrompt, berlinToday } from "./prompt"
+import { VerbatimGuard, sanitizeHistory, buildUserTurn, buildSystemPrompt, berlinToday, buildQuestionBlock, PREPPED_TOKEN } from "./prompt"
+import { buildExplainSearchQuery, markdownImageUrls, stripImages } from "./question-context"
 import { capContext, tokenize } from "./retrieval"
-import type { ChatChunk } from "./types"
+import type { ChatChunk, PreppedQuestion } from "./types"
 
 const chunk = (text: string, i = 0): ChatChunk => ({
   id: `n#${i}`,
@@ -116,4 +117,59 @@ test("buildSystemPrompt lists Prepped-supported modules in all-notes scope", () 
   assert.match(p, /Old-Module → Old Module/)
   assert.doesNotMatch(p, /2025-01-01/)
   assert.match(p, /\[\[PREPPED:module-slug\]\]/)
+})
+
+const pq: PreppedQuestion = {
+  id: "q1",
+  question: "What is the NPV? ![chart](https://x.supabase.co/storage/v1/object/public/a.png)",
+  options: { a: "Option A text", b: "Option B text", c: "Option C text" },
+  correctAnswer: "b",
+  explanation: "Because discounting.",
+  model: { title: "Case Alpha", content: "C".repeat(5000) },
+  classSlug: "sim",
+}
+
+test("prepped system prompt: no Prepped promotion, authoritative key, report button", () => {
+  const p = buildSystemPrompt("Strategy", { surface: "prepped", hasQuestion: true, today: "2026-01-01", preppedMapped: true, examDate: "2027-01-01" })
+  assert.ok(!p.includes(PREPPED_TOKEN))
+  assert.ok(!p.includes("[[PREPPED"))
+  assert.ok(!p.includes("2027-01-01"))
+  assert.match(p, /answer key[^.]*authoritative/)
+  assert.match(p, /Report question/)
+  assert.match(p, /<exam_question>/)
+  const plain = buildSystemPrompt("Strategy", { surface: "prepped", today: "2026-01-01" })
+  assert.ok(!plain.includes("<exam_question>"))
+  assert.match(plain, /Answer ONLY from the excerpts/)
+})
+
+test("notes prompt is unchanged by the prepped surface option default", () => {
+  const p = buildSystemPrompt("Strategy", { today: "2026-01-01", preppedMapped: true })
+  assert.ok(p.includes(PREPPED_TOKEN))
+})
+
+test("question block: options, key, chosen answer, truncated case, image placeholders", () => {
+  const b = buildQuestionBlock(pq, "a", stripImages)
+  assert.match(b, /\(a\) Option A text/)
+  assert.match(b, /Correct answer: \(b\)/)
+  assert.match(b, /User's chosen answer: \(a\)/)
+  assert.match(b, /Official explanation: Because discounting/)
+  assert.match(b, /\[image: chart\]/)
+  assert.ok(!b.includes("supabase.co"))
+  assert.ok(b.length < 3000, "case text truncated to ~2k chars")
+  assert.match(buildQuestionBlock(pq, undefined), /not answered/)
+  const turn = buildUserTurn("Why?", [chunk("note text")], b)
+  assert.ok(turn.indexOf("<exam_question>") < turn.indexOf("<excerpts>"))
+  assert.ok(turn.endsWith("Question: Why?"))
+})
+
+test("explain search query: stem, correct + chosen option, case start, user text", () => {
+  const q = buildExplainSearchQuery(pq, "a", "my words")
+  for (const part of ["What is the NPV?", "Option B text", "Option A text", "my words"]) assert.ok(q.includes(part), part)
+  assert.ok(!q.includes("supabase.co"))
+  assert.ok(!q.includes("C".repeat(400)), "case content cut to ~300 chars")
+  assert.ok(!buildExplainSearchQuery(pq, "b", "x").includes("Option C"))
+})
+
+test("markdown image extraction", () => {
+  assert.deepEqual(markdownImageUrls(pq), ["https://x.supabase.co/storage/v1/object/public/a.png"])
 })

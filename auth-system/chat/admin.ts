@@ -3,7 +3,7 @@
  */
 import express from "express"
 import type pg from "pg"
-import { limitsConfig, setPaused, isPaused, anonId } from "./limits"
+import { limitsConfig, preppedLimits, setPaused, isPaused, setPreppedPaused, anonId } from "./limits"
 import { CHAT_MODEL, EMBED_MODEL } from "./gemini"
 import { createMcpToken, listMcpTokens, revokeMcpToken } from "../mcp"
 import { safe, isSameOrigin } from "./http"
@@ -54,16 +54,21 @@ export function registerChatAdmin(app: express.Express, deps: Deps) {
 
     const rangeResults = await Promise.all(
       RANGES.map(async (r) => {
-        const [usage, top, cta, avg] = await Promise.all([
+        const [usage, bySource, top, cta, avg] = await Promise.all([
           pool.query(
             `SELECT COALESCE(sum(requests),0)::int AS requests, COALESCE(sum(input_tokens),0)::bigint AS input_tokens,
                     COALESCE(sum(output_tokens),0)::bigint AS output_tokens
              FROM chat_daily WHERE ${r.dailyWhere}`,
           ),
           pool.query(
+            `SELECT source, COALESCE(sum(requests),0)::int AS requests, COALESCE(sum(input_tokens),0)::bigint AS input_tokens,
+                    COALESCE(sum(output_tokens),0)::bigint AS output_tokens
+             FROM chat_daily WHERE ${r.dailyWhere} GROUP BY source ORDER BY source`,
+          ),
+          pool.query(
             `SELECT u.email, u.name, COALESCE(sum(c.count),0)::int AS count
              FROM chat_usage c LEFT JOIN users u ON u.email = c.email
-             WHERE ${r.dailyWhere.replace(/\bday\b/g, "c.day")}
+             WHERE c.email NOT LIKE 'prepped:%' AND ${r.dailyWhere.replace(/\bday\b/g, "c.day")}
              GROUP BY u.email, u.name ORDER BY count DESC LIMIT 5`,
           ),
           pool.query(
@@ -75,6 +80,7 @@ export function registerChatAdmin(app: express.Express, deps: Deps) {
         return {
           ...r,
           u: usage.rows[0] ?? { requests: 0, input_tokens: 0, output_tokens: 0 },
+          bySource: bySource.rows,
           top: top.rows,
           cta: cta.rows,
           avg: avg.rows[0] ?? { avg: null, n: 0 },
@@ -82,9 +88,10 @@ export function registerChatAdmin(app: express.Express, deps: Deps) {
       }),
     )
 
-    const [fb, paused, tokens] = await Promise.all([
+    const [fb, paused, preppedPaused, tokens] = await Promise.all([
       pool.query(`SELECT rating, comment, scope, created_at FROM chat_feedback ORDER BY created_at DESC LIMIT 50`),
       isPaused(pool),
+      pool.query("SELECT value FROM settings WHERE key = 'prepped_chat_paused'").then((r) => r.rows[0]?.value === "true"),
       listMcpTokens(pool),
     ])
 
@@ -123,6 +130,16 @@ export function registerChatAdmin(app: express.Express, deps: Deps) {
               <div class="stat-card"><div class="stat-value">$${cost(Number(r.u.input_tokens), Number(r.u.output_tokens))}</div><div class="stat-label">Est. cost ${r.heading}</div></div>
               <div class="stat-card"><div class="stat-value">${r.avg.avg ?? "—"}</div><div class="stat-label">Avg rating (${r.avg.n})</div></div>
             </div>
+            <div class="card">${
+              r.bySource.length
+                ? `<table><thead><tr><th>Source</th><th>Questions</th><th>Input tokens</th><th>Output tokens</th><th>Est. cost</th></tr></thead><tbody>${r.bySource
+                    .map(
+                      (b: any) =>
+                        `<tr><td>${esc(b.source)}</td><td>${b.requests}</td><td>${Number(b.input_tokens).toLocaleString("en")}</td><td>${Number(b.output_tokens).toLocaleString("en")}</td><td>$${cost(Number(b.input_tokens), Number(b.output_tokens))}</td></tr>`,
+                    )
+                    .join("")}</tbody></table>`
+                : `<div class="empty-state">No usage (${r.heading}).</div>`
+            }</div>
             <p><small>Cost is an estimate from CHAT_PRICE_INPUT_PER_M / CHAT_PRICE_OUTPUT_PER_M (USD per 1M tokens). The real numbers are in Google Cloud billing.</small></p>
 
             <h2>Top users (${r.heading})</h2>
@@ -185,6 +202,16 @@ export function registerChatAdmin(app: express.Express, deps: Deps) {
         </form>
       </div>
 
+      <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:1rem;">
+        <div><strong>Ask Flo in Prepped:</strong> ${preppedPaused ? '<span class="status-badge status-blocked">Paused</span>' : preppedLimits.enabled ? '<span class="status-badge status-approved">Live</span>' : '<span class="status-badge status-user">Off</span>'}
+          ${preppedLimits.enabled ? "" : " <small>(PREPPED_CHAT_ENABLED is not true)</small>"}
+          <br><small>${preppedLimits.tierDaily.free}/${preppedLimits.tierDaily.class}/${preppedLimits.tierDaily.all} per day (free/class/all) · global ${preppedLimits.globalDailyRequests} questions/day</small></div>
+        <form action="/admin/chat/prepped-pause" method="POST" style="margin:0;">
+          <input type="hidden" name="paused" value="${preppedPaused ? "false" : "true"}">
+          <button type="submit" class="${preppedPaused ? "button-approve" : "button-decline"}" style="margin:0;">${preppedPaused ? "Resume Prepped chat" : "Pause Prepped chat"}</button>
+        </form>
+      </div>
+
       ${tabsHtml}
 
       <h2>Feature feedback</h2>
@@ -227,6 +254,11 @@ export function registerChatAdmin(app: express.Express, deps: Deps) {
 
   app.post("/admin/chat/pause", requireAdmin, sameOrigin, safe(async (req, res) => {
     await setPaused(pool, req.body?.paused === "true")
+    res.redirect("/admin/chat")
+  }))
+
+  app.post("/admin/chat/prepped-pause", requireAdmin, sameOrigin, safe(async (req, res) => {
+    await setPreppedPaused(pool, req.body?.paused === "true")
     res.redirect("/admin/chat")
   }))
 

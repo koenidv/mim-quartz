@@ -57,6 +57,22 @@ const initDb = async () => {
         output_tokens BIGINT NOT NULL DEFAULT 0
       );
     `);
+    // Migration: per-source global counters ('notes' | 'prepped'). Existing rows become 'notes'.
+    // Idempotent and non-destructive: runs on every container start. The primary key becomes (day, source).
+    await pool.query(`ALTER TABLE chat_daily ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'notes';`);
+    await pool.query(`
+      DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_index i
+          JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey)
+          WHERE i.indrelid = 'chat_daily'::regclass AND i.indisprimary AND a.attname = 'source'
+        ) THEN
+          ALTER TABLE chat_daily DROP CONSTRAINT IF EXISTS chat_daily_pkey;
+          ALTER TABLE chat_daily ADD PRIMARY KEY (day, source);
+        END IF;
+      END $$;
+    `);
     // Embedding cache keyed by chunk text hash, so rebuilds only embed changed chunks.
     await pool.query(`
       CREATE TABLE IF NOT EXISTS chat_embeddings (

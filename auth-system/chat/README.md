@@ -66,6 +66,26 @@ Alerts go to the existing ntfy topic (no emails in messages): 80%/100% of the da
 
 No chat messages are stored anywhere on the server (only counters); conversations live in the user's sessionStorage.
 
+## Ask Flo in Prepped
+
+The same pipeline (`answer.ts`: limits, retrieval, Gemini stream, VerbatimGuard, accounting) also serves exams.koeni.dev
+through a Bearer-token API (no cookies, no session; CORS from `PREPPED_CHAT_ORIGINS`):
+
+- `GET /api/prepped/modules` (public) → `{ available, classes: [{ classSlug, moduleSlug, title }] }` (modules in the index that `prepped-modules.json` maps to a Prepped class).
+- `GET /api/prepped/status` → `{ available, tier, limit, remainingToday, resetAt }`.
+- `POST /api/prepped/chat` `{ question, history?, chosenAnswer? }` → same SSE events as `/api/chat`; extra error code `invalid_token` (401).
+
+Tokens (HS256, `iss=prepped`, `aud=prepped-chat`, claims `sub`, `tier`, `cls`, optional `qid`, 10 min) are issued by Prepped's
+`ask-flo-token` function and verified in `partner-token.ts` with `PREPPED_CHAT_SECRET`. With a `qid`, the question (stem, options, key,
+explanation, case, up to 2 images from the Prepped storage host) is fetched from Prepped's `get-question` (`PREPPED_READ_API_KEY`,
+10 min cache) and the prompt explains why the chosen answer is wrong / the key is right. Prepped answers never promote Prepped.
+
+Limits: per principal (`prepped:<sub>` in `chat_usage.email`) by tier — `PREPPED_CHAT_LIMIT_FREE/CLASS/ALL` = 10/40/80 per day;
+own global caps in `chat_daily` rows with `source = 'prepped'` (`PREPPED_CHAT_GLOBAL_DAILY_LIMIT` 600, `…_INPUT_TOKENS` 6M, `…_OUTPUT_TOKENS` 600k).
+Per-minute, one-in-flight and global concurrency are shared with the notes chat. Off unless `PREPPED_CHAT_ENABLED=true`;
+pause in /admin/chat (`prepped_chat_paused` setting, independent of the notes site's pause). `db-init` migrates `chat_daily`
+(adds `source`, primary key `(day, source)`; existing rows become `notes`) idempotently.
+
 ## Private MCP server
 
 Off by default. Enable with `MCP_ENABLED=true`, create a token in **/admin/chat** (shown once), then:
@@ -81,7 +101,7 @@ are rate-limited (60/min) and can be revoked in /admin/chat.
 ## Tests
 
 ```sh
-npx tsx --test auth-system/chat/prompt.test.ts auth-system/mcp.test.ts \
+npx tsx --test auth-system/chat/prompt.test.ts auth-system/chat/partner-token.test.ts auth-system/mcp.test.ts \
   quartz/plugins/emitters/chatIndex.test.ts quartz/components/scripts/notesChatLib.test.ts
 # limits need a throwaway Postgres (schema from db-init):
 TEST_DATABASE_URL=postgres://… npx tsx --test auth-system/chat/limits.test.ts

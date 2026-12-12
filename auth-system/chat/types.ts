@@ -175,6 +175,7 @@ export type ChatErrorCode =
   | "global_limit"
   | "bad_request"
   | "upstream"
+  | "invalid_token"
 
 /**
  * Server-sent events on POST /api/chat. Each SSE message is `data: <json>\n\n`.
@@ -223,4 +224,28 @@ export interface ChatCtaEvent {
   touchpoint: PreppedTouchpoint
   module: string
   event: "shown" | "clicked"
+}
+
+// ---------------------------------------------------------------------------
+// Ask Flo in Prepped (exams.koeni.dev). Bearer-token API, see partner-token.ts
+// ---------------------------------------------------------------------------
+export type PreppedTier = "free" | "class" | "all"
+
+/** An exam question attached to a Prepped chat thread (fetched from Prepped's get-question). */
+export interface PreppedQuestion {
+  id: string
+  question: string
+  options: Record<string, string>
+  correctAnswer: string
+  explanation: string | null
+  model: { title: string | null; content: string } | null
+  classSlug: string
+}
+
+/** POST /api/prepped/chat */
+export interface PreppedChatRequest {
+  question: string
+  history?: ChatHistoryTurn[]
+  /** Only with a token that carries `qid`; one of the question's option keys. */
+  chosenAnswer?: string
 }

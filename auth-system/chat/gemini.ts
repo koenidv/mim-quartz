@@ -90,9 +90,15 @@ export interface GenerateUsage {
   outputTokens: number
 }
 
+/** Inline image for a user turn (base64, no data: prefix). */
+export interface ImagePart {
+  mimeType: string
+  data: string
+}
+
 export interface GenerateRequest {
   system: string
-  contents: { role: "user" | "model"; text: string }[]
+  contents: { role: "user" | "model"; text: string; images?: ImagePart[] }[]
   maxOutputTokens: number
   temperature?: number
   signal?: AbortSignal
@@ -110,7 +116,13 @@ export async function* streamGenerate(
     `models/${CHAT_MODEL}:streamGenerateContent?alt=sse`,
     {
       systemInstruction: { parts: [{ text: req.system }] },
-      contents: req.contents.map((c) => ({ role: c.role, parts: [{ text: c.text }] })),
+      contents: req.contents.map((c) => ({
+        role: c.role,
+        parts: [
+          ...(c.images ?? []).map((im) => ({ inlineData: { mimeType: im.mimeType, data: im.data } })),
+          { text: c.text },
+        ],
+      })),
       generationConfig: {
         maxOutputTokens: req.maxOutputTokens,
         temperature: req.temperature ?? 0.3,

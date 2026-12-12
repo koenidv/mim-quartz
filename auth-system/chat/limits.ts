@@ -31,6 +31,35 @@ export const limitsConfig = {
   upstreamTimeoutMs: 30_000,
 }
 
+/** "Ask Flo in Prepped": own tier limits and own global caps (counters live in chat_daily.source = 'prepped'). */
+export const preppedLimits = {
+  enabled: (process.env.PREPPED_CHAT_ENABLED ?? "false").toLowerCase() === "true",
+  tierDaily: {
+    free: envInt("PREPPED_CHAT_LIMIT_FREE", 10),
+    class: envInt("PREPPED_CHAT_LIMIT_CLASS", 40),
+    all: envInt("PREPPED_CHAT_LIMIT_ALL", 80),
+  } as Record<string, number>,
+  globalDailyRequests: envInt("PREPPED_CHAT_GLOBAL_DAILY_LIMIT", 600),
+  globalDailyInputTokens: envInt("PREPPED_CHAT_GLOBAL_DAILY_INPUT_TOKENS", 6_000_000),
+  globalDailyOutputTokens: envInt("PREPPED_CHAT_GLOBAL_DAILY_OUTPUT_TOKENS", 600_000),
+}
+
+export type ChatSourceName = "notes" | "prepped"
+
+function caps(source: ChatSourceName) {
+  return source === "prepped"
+    ? {
+        requests: preppedLimits.globalDailyRequests,
+        input: preppedLimits.globalDailyInputTokens,
+        output: preppedLimits.globalDailyOutputTokens,
+      }
+    : {
+        requests: limitsConfig.globalDailyRequests,
+        input: limitsConfig.globalDailyInputTokens,
+        output: limitsConfig.globalDailyOutputTokens,
+      }
+}
+
 /** Today's date (Europe/Berlin) computed in SQL so all counters agree. */
 const TODAY = `(now() AT TIME ZONE 'Europe/Berlin')::date`
 
@@ -75,11 +104,26 @@ export async function isPaused(pool: Pool): Promise<boolean> {
 }
 
 export async function setPaused(pool: Pool, paused: boolean) {
+  await setSetting(pool, "chat_paused", paused)
+}
+
+async function setSetting(pool: Pool, key: string, on: boolean) {
   await pool.query(
-    `INSERT INTO settings (key, value, updated_at) VALUES ('chat_paused', $1, now())
+    `INSERT INTO settings (key, value, updated_at) VALUES ($1, $2, now())
      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
-    [paused ? "true" : "false"],
+    [key, on ? "true" : "false"],
   )
+}
+
+/** Prepped chat is off unless PREPPED_CHAT_ENABLED=true; independent of the notes site's `chat_paused`. */
+export async function isPreppedPaused(pool: Pool): Promise<boolean> {
+  if (!preppedLimits.enabled) return true
+  const r = await pool.query("SELECT value FROM settings WHERE key = 'prepped_chat_paused'")
+  return r.rows[0]?.value === "true"
+}
+
+export async function setPreppedPaused(pool: Pool, paused: boolean) {
+  await setSetting(pool, "prepped_chat_paused", paused)
 }
 
 // ---------------------------------------------------------------------------
@@ -109,10 +153,14 @@ function reject(status: number, code: ChatErrorCode, message: string, extra: Par
   return { ok: false, status, code, message, ...extra }
 }
 
-export async function getRemaining(pool: Pool, email: string, isAdmin: boolean): Promise<number> {
-  if (isAdmin) return limitsConfig.userDaily
-  const r = await pool.query(`SELECT count FROM chat_usage WHERE email = $1 AND day = ${TODAY}`, [email])
-  return Math.max(0, limitsConfig.userDaily - (r.rows[0]?.count ?? 0))
+/**
+ * `principal` is the chat_usage key: the user's email for the notes site, `prepped:<sub>` for Prepped
+ * (can't collide with an email). `exempt` = exempt from the daily cap (notes admins).
+ */
+export async function getRemaining(pool: Pool, principal: string, dailyLimit: number, exempt = false): Promise<number> {
+  if (exempt) return dailyLimit
+  const r = await pool.query(`SELECT count FROM chat_usage WHERE email = $1 AND day = ${TODAY}`, [principal])
+  return Math.max(0, dailyLimit - (r.rows[0]?.count ?? 0))
 }
 
 export async function getResetAt(pool: Pool): Promise<string> {
@@ -126,8 +174,20 @@ export async function getResetAt(pool: Pool): Promise<string> {
  * Reserve capacity for one question. Order matters: cheap in-memory checks first,
  * then DB counters (which are incremented atomically and compensated on failure).
  */
-export async function acquire(pool: Pool, email: string, isAdmin: boolean): Promise<Grant | Rejection> {
-  if (await isPaused(pool)) return reject(503, "paused", "The chat is paused right now.")
+export async function acquire(
+  pool: Pool,
+  principal: string,
+  dailyLimit: number,
+  opts: { source?: ChatSourceName; exempt?: boolean } = {},
+): Promise<Grant | Rejection> {
+  const source = opts.source ?? "notes"
+  const exempt = opts.exempt ?? false
+  const email = principal // in-memory keys and chat_usage.email
+  const cap = caps(source)
+  const tag = source === "prepped" ? " (Prepped)" : ""
+  if (await (source === "prepped" ? isPreppedPaused(pool) : isPaused(pool))) {
+    return reject(503, "paused", "The chat is paused right now.")
+  }
 
   // 1 request in flight per user (admins too).
   if (inFlightUsers.has(email)) return reject(429, "busy", "One question at a time.")
@@ -158,54 +218,53 @@ export async function acquire(pool: Pool, email: string, isAdmin: boolean): Prom
 
   try {
     // Global daily token budgets.
-    const g = await pool.query(`SELECT requests, input_tokens, output_tokens FROM chat_daily WHERE day = ${TODAY}`)
+    const g = await pool.query(
+      `SELECT requests, input_tokens, output_tokens FROM chat_daily WHERE day = ${TODAY} AND source = $1`,
+      [source],
+    )
     const row = g.rows[0]
-    if (
-      row &&
-      (Number(row.input_tokens) >= limitsConfig.globalDailyInputTokens ||
-        Number(row.output_tokens) >= limitsConfig.globalDailyOutputTokens)
-    ) {
+    if (row && (Number(row.input_tokens) >= cap.input || Number(row.output_tokens) >= cap.output)) {
       release()
-      void notifyAdmin("Chat budget exhausted", "Daily token budget reached — chat disabled until midnight.", `tokens100:${new Date().toDateString()}`)
+      void notifyAdmin(`Chat budget exhausted${tag}`, "Daily token budget reached — chat disabled until midnight.", `tokens100:${source}:${new Date().toDateString()}`)
       return reject(503, "global_limit", "The chat is resting for today.")
     }
 
     // Global daily requests (atomic, conditional).
     const gr = await pool.query(
-      `INSERT INTO chat_daily (day, requests) VALUES (${TODAY}, 1)
-       ON CONFLICT (day) DO UPDATE SET requests = chat_daily.requests + 1
+      `INSERT INTO chat_daily (day, source, requests) VALUES (${TODAY}, $2, 1)
+       ON CONFLICT (day, source) DO UPDATE SET requests = chat_daily.requests + 1
        WHERE chat_daily.requests < $1
        RETURNING requests`,
-      [limitsConfig.globalDailyRequests],
+      [cap.requests, source],
     )
     if (gr.rowCount === 0) {
       release()
-      void notifyAdmin("Chat request cap reached", "Global daily request cap reached — chat disabled until midnight.", `req100:${new Date().toDateString()}`)
+      void notifyAdmin(`Chat request cap reached${tag}`, "Global daily request cap reached — chat disabled until midnight.", `req100:${source}:${new Date().toDateString()}`)
       return reject(503, "global_limit", "The chat is resting for today.")
     }
     const globalRequests = gr.rows[0].requests as number
-    if (globalRequests === Math.ceil(limitsConfig.globalDailyRequests * 0.8)) {
-      void notifyAdmin("Chat at 80% of daily cap", `${globalRequests}/${limitsConfig.globalDailyRequests} requests today.`, `req80:${new Date().toDateString()}`)
+    if (globalRequests === Math.ceil(cap.requests * 0.8)) {
+      void notifyAdmin(`Chat at 80% of daily cap${tag}`, `${globalRequests}/${cap.requests} requests today.`, `req80:${source}:${new Date().toDateString()}`)
     }
 
     // Per-user daily (atomic, conditional). Admins are exempt from the daily cap only.
-    let remaining = limitsConfig.userDaily
-    if (!isAdmin) {
+    let remaining = dailyLimit
+    if (!exempt) {
       const ur = await pool.query(
         `INSERT INTO chat_usage (email, day, count) VALUES ($1, ${TODAY}, 1)
          ON CONFLICT (email, day) DO UPDATE SET count = chat_usage.count + 1
          WHERE chat_usage.count < $2
          RETURNING count`,
-        [email, limitsConfig.userDaily],
+        [email, dailyLimit],
       )
       if (ur.rowCount === 0) {
         // Compensate the global counter.
-        await pool.query(`UPDATE chat_daily SET requests = GREATEST(requests - 1, 0) WHERE day = ${TODAY}`)
+        await pool.query(`UPDATE chat_daily SET requests = GREATEST(requests - 1, 0) WHERE day = ${TODAY} AND source = $1`, [source])
         release()
-        void checkRepeatedLimitHits(pool, email)
+        void checkRepeatedLimitHits(pool, email, dailyLimit)
         return reject(429, "daily_limit", "You've used all of today's questions.", { remaining: 0 })
       }
-      remaining = limitsConfig.userDaily - (ur.rows[0].count as number)
+      remaining = dailyLimit - (ur.rows[0].count as number)
     } else {
       await pool.query(
         `INSERT INTO chat_usage (email, day, count) VALUES ($1, ${TODAY}, 1)
@@ -224,39 +283,40 @@ export async function acquire(pool: Pool, email: string, isAdmin: boolean): Prom
 }
 
 /** Give a question back (e.g. upstream failed before producing anything). */
-export async function refund(pool: Pool, email: string) {
-  await pool.query(`UPDATE chat_usage SET count = GREATEST(count - 1, 0) WHERE email = $1 AND day = ${TODAY}`, [email])
-  await pool.query(`UPDATE chat_daily SET requests = GREATEST(requests - 1, 0) WHERE day = ${TODAY}`)
+export async function refund(pool: Pool, principal: string, source: ChatSourceName = "notes") {
+  await pool.query(`UPDATE chat_usage SET count = GREATEST(count - 1, 0) WHERE email = $1 AND day = ${TODAY}`, [principal])
+  await pool.query(`UPDATE chat_daily SET requests = GREATEST(requests - 1, 0) WHERE day = ${TODAY} AND source = $1`, [source])
 }
 
 /** Record token usage after a call and alert at 80% of the token budgets. */
-export async function recordUsage(pool: Pool, inputTokens: number, outputTokens: number) {
+export async function recordUsage(pool: Pool, inputTokens: number, outputTokens: number, source: ChatSourceName = "notes") {
+  const cap = caps(source)
   const r = await pool.query(
-    `INSERT INTO chat_daily (day, input_tokens, output_tokens) VALUES (${TODAY}, $1, $2)
-     ON CONFLICT (day) DO UPDATE SET
+    `INSERT INTO chat_daily (day, source, input_tokens, output_tokens) VALUES (${TODAY}, $3, $1, $2)
+     ON CONFLICT (day, source) DO UPDATE SET
        input_tokens = chat_daily.input_tokens + EXCLUDED.input_tokens,
        output_tokens = chat_daily.output_tokens + EXCLUDED.output_tokens
      RETURNING input_tokens, output_tokens`,
-    [Math.max(0, Math.round(inputTokens)), Math.max(0, Math.round(outputTokens))],
+    [Math.max(0, Math.round(inputTokens)), Math.max(0, Math.round(outputTokens)), source],
   )
   const row = r.rows[0]
-  const inPct = Number(row.input_tokens) / limitsConfig.globalDailyInputTokens
-  const outPct = Number(row.output_tokens) / limitsConfig.globalDailyOutputTokens
+  const inPct = Number(row.input_tokens) / cap.input
+  const outPct = Number(row.output_tokens) / cap.output
   if (inPct >= 0.8 || outPct >= 0.8) {
     void notifyAdmin(
-      "Chat at 80% of token budget",
-      `Input ${row.input_tokens}/${limitsConfig.globalDailyInputTokens}, output ${row.output_tokens}/${limitsConfig.globalDailyOutputTokens} tokens today.`,
-      `tokens80:${new Date().toDateString()}`,
+      `Chat at 80% of token budget${source === "prepped" ? " (Prepped)" : ""}`,
+      `Input ${row.input_tokens}/${cap.input}, output ${row.output_tokens}/${cap.output} tokens today.`,
+      `tokens80:${source}:${new Date().toDateString()}`,
     )
   }
 }
 
-async function checkRepeatedLimitHits(pool: Pool, email: string) {
+async function checkRepeatedLimitHits(pool: Pool, email: string, dailyLimit: number) {
   try {
     const r = await pool.query(
       `SELECT count(*)::int AS days FROM chat_usage
        WHERE email = $1 AND count >= $2 AND day > ${TODAY} - 3`,
-      [email, limitsConfig.userDaily],
+      [email, dailyLimit],
     )
     if ((r.rows[0]?.days ?? 0) >= 3) {
       void notifyAdmin(

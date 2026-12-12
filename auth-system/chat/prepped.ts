@@ -134,3 +134,15 @@ export function preppedExamDate(module: string): string | null {
   const entry = loadConfig().modules[module]
   return entry ? toModule(entry as any).examDate : null
 }
+
+/** Prepped classSlug → notes module (reverse of prepped-modules.json), for the chat in Prepped. */
+export function getPreppedClassModules(): { classSlug: string; moduleSlug: string; title: string }[] {
+  const out: { classSlug: string; moduleSlug: string; title: string }[] = []
+  for (const [moduleSlug, entry] of Object.entries(loadConfig().modules)) {
+    if (!entry || (typeof entry !== "string" && typeof entry !== "object")) continue
+    const classSlug = typeof entry === "string" ? entry.split("/").pop() : (entry as any).classSlug
+    if (!classSlug) continue
+    out.push({ classSlug, moduleSlug, title: toModule(entry as any).className || moduleSlug })
+  }
+  return out
+}

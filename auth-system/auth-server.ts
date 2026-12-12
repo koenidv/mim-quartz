@@ -221,6 +221,7 @@ app.use(async (req, res, next) => {
     reqPath.startsWith('/admin') || 
     reqPath.startsWith('/api/secure-callouts/') ||
     reqPath.startsWith('/api/chat') ||
+    reqPath.startsWith('/api/prepped/') ||
     reqPath === '/mcp' ||
     reqPath === '/unauthorized';
 
