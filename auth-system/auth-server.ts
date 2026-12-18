@@ -43,6 +43,24 @@ dotenv.config();
 
 const phClient = new PostHog(process.env.NEXT_PUBLIC_POSTHOG_KEY || 'dummy_key', { host: 'https://igel.koeni.dev' });
 
+// Known crawler / scraper user agents. Used only to tag analytics events (not to block anything).
+const BOT_UA_PATTERNS: Array<[RegExp, string]> = [
+  [/meta-externalagent|facebookexternalhit|facebot/i, 'meta'],
+  [/googlebot|google-extended|googleother|adsbot-google/i, 'google'],
+  [/bingbot|bingpreview/i, 'bing'],
+  [/gptbot|chatgpt-user|oai-searchbot/i, 'openai'],
+  [/claudebot|claude-web|anthropic-ai/i, 'anthropic'],
+  [/bytespider|petalbot|baiduspider|yandex|semrush|ahrefs|mj12bot|dotbot|amazonbot|applebot/i, 'other-crawler'],
+  [/curl\/|wget\/|python-requests|python-urllib|go-http-client|node-fetch|axios|scrapy|headless|phantomjs|puppeteer|playwright/i, 'script'],
+  [/bot|crawler|spider|scraper/i, 'generic-bot'],
+];
+
+function detectBot(userAgent: string | undefined): { is_bot: boolean; bot_name: string | null } {
+  if (!userAgent) return { is_bot: true, bot_name: 'no-user-agent' };
+  for (const [re, name] of BOT_UA_PATTERNS) if (re.test(userAgent)) return { is_bot: true, bot_name: name };
+  return { is_bot: false, bot_name: null };
+}
+
 function shouldTrackPlainEmail(): boolean {
   const val = (
     process.env.POSTHOG_PLAIN_EMAIL ||
@@ -289,7 +307,10 @@ app.use(async (req, res, next) => {
           path: req.originalUrl,
           $user_agent: userAgent,
           $ip: clientIp,
-          referer: referer
+          referer: referer,
+          ...detectBot(userAgent),
+          // Anonymous server-side hits should not create a shared "anonymous" person profile
+          ...(distinctId === 'anonymous' ? { $process_person_profile: false } : {})
         }
       });
 
