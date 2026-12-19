@@ -206,6 +206,8 @@ export interface ChatErrorResponse {
   message: string
   remaining?: number
   resetAt?: string
+  /** Seconds until the request can be retried (rate_limit / busy). Also sent as Retry-After header. */
+  retryAfterSec?: number
   /**
    * Only on 403 "forbidden" for a logged-in user without access: whether they already
    * requested access (→ "pending" state) or not (→ "Request access" button, POST /request-access).

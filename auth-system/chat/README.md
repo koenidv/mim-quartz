@@ -51,7 +51,7 @@ All run before any Gemini call (rejected requests cost €0):
 | Approved/admin session only | — | — |
 | Same-origin JSON only (CSRF) | — | `BASE_URL` |
 | Questions per user per day | 10 | `CHAT_DAILY_LIMIT` |
-| Per user per minute | 2 | `CHAT_PER_MINUTE_LIMIT` |
+| Per user per minute | 4 | `CHAT_PER_MINUTE_LIMIT` |
 | In-flight per user | 1 | — |
 | Global concurrency | 4 | `CHAT_GLOBAL_CONCURRENCY` |
 | Global questions per day | 300 | `CHAT_GLOBAL_DAILY_LIMIT` |

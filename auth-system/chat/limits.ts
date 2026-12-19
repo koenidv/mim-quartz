@@ -19,7 +19,7 @@ function envInt(name: string, fallback: number): number {
 export const limitsConfig = {
   enabled: (process.env.CHAT_ENABLED ?? "true").toLowerCase() !== "false",
   userDaily: envInt("CHAT_DAILY_LIMIT", 10),
-  userPerMinute: envInt("CHAT_PER_MINUTE_LIMIT", 2),
+  userPerMinute: envInt("CHAT_PER_MINUTE_LIMIT", 4),
   globalDailyRequests: envInt("CHAT_GLOBAL_DAILY_LIMIT", 300),
   globalDailyInputTokens: envInt("CHAT_GLOBAL_DAILY_INPUT_TOKENS", 3_000_000),
   globalDailyOutputTokens: envInt("CHAT_GLOBAL_DAILY_OUTPUT_TOKENS", 300_000),
@@ -186,23 +186,23 @@ export async function acquire(
   const cap = caps(source)
   const tag = source === "prepped" ? " (Prepped)" : ""
   if (await (source === "prepped" ? isPreppedPaused(pool) : isPaused(pool))) {
-    return reject(503, "paused", "The chat is paused right now.")
+    return reject(503, "paused", "Ask Flo is taking a break. Please try again later.")
   }
 
   // 1 request in flight per user (admins too).
-  if (inFlightUsers.has(email)) return reject(429, "busy", "One question at a time.")
+  if (inFlightUsers.has(email)) return reject(429, "busy", "Flo is still answering your previous question. Please wait a moment.")
 
   // Per-minute window (admins too).
   const now = Date.now()
   const window = (minuteWindows.get(email) ?? []).filter((t) => now - t < 60_000)
   if (window.length >= limitsConfig.userPerMinute) {
     const retryAfterSec = Math.ceil((60_000 - (now - window[0])) / 1000)
-    return reject(429, "rate_limit", "Slow down a little.", { retryAfterSec })
+    return reject(429, "rate_limit", "You're asking quickly. Please wait a few seconds and try again.", { retryAfterSec })
   }
 
   // Global concurrency.
   if (globalInFlight >= limitsConfig.globalConcurrency) {
-    return reject(429, "busy", "The chat is busy, try again in a moment.", { retryAfterSec: 5 })
+    return reject(429, "busy", "Flo is quite busy right now. Please try again in a moment.", { retryAfterSec: 5 })
   }
 
   // Reserve in-memory slots synchronously before any await, so parallel requests can't slip through.
@@ -226,7 +226,7 @@ export async function acquire(
     if (row && (Number(row.input_tokens) >= cap.input || Number(row.output_tokens) >= cap.output)) {
       release()
       void notifyAdmin(`Chat budget exhausted${tag}`, "Daily token budget reached — chat disabled until midnight.", `tokens100:${source}:${new Date().toDateString()}`)
-      return reject(503, "global_limit", "The chat is resting for today.")
+      return reject(503, "global_limit", "Ask Flo has reached its limit for today. Please try again tomorrow.")
     }
 
     // Global daily requests (atomic, conditional).
@@ -240,7 +240,7 @@ export async function acquire(
     if (gr.rowCount === 0) {
       release()
       void notifyAdmin(`Chat request cap reached${tag}`, "Global daily request cap reached — chat disabled until midnight.", `req100:${source}:${new Date().toDateString()}`)
-      return reject(503, "global_limit", "The chat is resting for today.")
+      return reject(503, "global_limit", "Ask Flo has reached its limit for today. Please try again tomorrow.")
     }
     const globalRequests = gr.rows[0].requests as number
     if (globalRequests === Math.ceil(cap.requests * 0.8)) {

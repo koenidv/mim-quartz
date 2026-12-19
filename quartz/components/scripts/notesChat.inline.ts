@@ -103,8 +103,8 @@ const COPY = {
 
   toastFeedbackFail: "Couldn't send feedback — please try again",
   toastRequestFail: "Couldn't send the request — please try again",
-  toastRate: "Slow down a little — try again in a few seconds",
-  toastBusy: "One question at a time",
+  toastRate: "You're asking quickly — please try again in a few seconds",
+  toastBusy: "Flo is still answering — please wait a moment",
   toastGlobal: "Ask Flo is resting for today — back tomorrow",
   toastSession: "Your session has expired — please reload the page",
   toastBadRequest: "That question couldn't be sent",

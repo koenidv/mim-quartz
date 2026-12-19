@@ -92,7 +92,7 @@ export function createAnswerer(deps: { pool: pg.Pool; store: ChatStore; phClient
       return sendError(
         res,
         grant.status,
-        { error: grant.code, message: grant.message, remaining: grant.remaining, resetAt },
+        { error: grant.code, message: grant.message, remaining: grant.remaining, resetAt, retryAfterSec: grant.retryAfterSec },
         grant.retryAfterSec,
       )
     }
