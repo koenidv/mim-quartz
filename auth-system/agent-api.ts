@@ -14,6 +14,12 @@ type Deps = {
 
 const PENDING = "role = 'user' AND access_requested = true";
 
+// The agent decides about notifications while it keeps polling. If it goes quiet (or the
+// server just restarted), the server notifies the admin itself again.
+const WATCH_WINDOW_MS = 45 * 60 * 1000;
+let lastPollAt = 0;
+export const agentIsWatching = (now = Date.now()) => now - lastPollAt < WATCH_WINDOW_MS;
+
 export function isValidAgentToken(header: string | undefined, token: string | undefined): boolean {
   if (!token || token.length < 32 || !header?.startsWith('Bearer ')) return false;
   const hash = (s: string) => crypto.createHash('sha256').update(s).digest();
@@ -32,6 +38,7 @@ export function createAgentHandlers({ pool, grantAccess, token = process.env.ACC
       const { rows } = await pool.query(
         `SELECT email, name, created_at FROM users WHERE ${PENDING} ORDER BY created_at`
       );
+      lastPollAt = Date.now();
       res.json({ requests: rows });
     } catch (err) {
       console.error('[AgentAPI] list failed:', err);
@@ -47,7 +54,8 @@ export function createAgentHandlers({ pool, grantAccess, token = process.env.ACC
       if (!rows.length) return void res.status(409).json({ error: 'no pending request' });
       await grantAccess(email);
       console.log(`[AgentAPI] approved ${email}`);
-      res.json({ approved: email });
+      const after = await pool.query('SELECT access_granted_email_sent FROM users WHERE email = $1', [email]);
+      res.json({ approved: email, emailSent: after.rows[0]?.access_granted_email_sent === true });
     } catch (err) {
       console.error('[AgentAPI] approve failed:', err);
       res.status(500).json({ error: 'internal' });

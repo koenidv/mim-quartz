@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import express from 'express';
-import { registerAgentApi } from './agent-api';
+import { agentIsWatching, registerAgentApi } from './agent-api';
 
 const token = 'x'.repeat(40);
 
@@ -37,6 +37,16 @@ test('rejects missing or wrong token, and everything when unconfigured', async (
   assert.strictEqual((await off.approve('a@tum.de')).status, 401);
   assert.deepStrictEqual([...s.granted, ...off.granted], []);
   off.close();
+});
+
+test('server stays quiet only while the agent is polling', async () => {
+  const s = await serve([]);
+  await fetch(s.url);
+  assert.strictEqual(agentIsWatching(), false);
+  await fetch(s.url, { headers: { authorization: `Bearer ${token}` } });
+  assert.strictEqual(agentIsWatching(), true);
+  assert.strictEqual(agentIsWatching(Date.now() + 46 * 60 * 1000), false);
+  s.close();
 });
 
 test('approves only pending requests', async () => {

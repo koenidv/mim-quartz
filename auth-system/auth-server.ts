@@ -18,7 +18,7 @@ import { registerChatRoutes } from './chat/index';
 import { registerChatAdmin } from './chat/admin';
 import { registerMcp } from './mcp';
 import { isSameOrigin } from './chat/http';
-import { registerAgentApi } from './agent-api';
+import { agentIsWatching, registerAgentApi } from './agent-api';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -162,6 +162,7 @@ function getStrippedContentIndex(): string | null {
 }
 
 async function notifyAdminOfAccessRequest() {
+  if (agentIsWatching()) return;
   try {
     await fetch('https://ntfy.sh/koeni-mgmt-access', {
       method: 'POST',
