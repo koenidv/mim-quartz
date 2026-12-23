@@ -18,6 +18,7 @@ import { registerChatRoutes } from './chat/index';
 import { registerChatAdmin } from './chat/admin';
 import { registerMcp } from './mcp';
 import { isSameOrigin } from './chat/http';
+import { registerAgentApi } from './agent-api';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1072,6 +1073,7 @@ const chatStore = new ChatStore(path.resolve(publicDir, '..', 'chat-index.json')
 const mcpEnabled = process.env.MCP_ENABLED === 'true';
 registerChatRoutes(app, { pool, store: chatStore, phClient, baseUrl });
 registerChatAdmin(app, { pool, renderPage, baseUrl, mcpEnabled });
+registerAgentApi(app, { pool, grantAccess: grantAccessAndNotify });
 registerMcp(app, { pool, getStore: () => chatStore, baseUrl, enabled: mcpEnabled });
 
 app.use(express.static(publicDir, { extensions: ['html'], index: 'index.html' }));
